@@ -17,6 +17,7 @@ from app.tools.desktop import service as desktop
 from app.tools.memory import service as memory_service
 from app.tools.reminders import service as reminder_service
 from app.tools.tasks import service
+from app.tools.web.research import ResearchService, research_command
 
 MAX_COMMAND_CHARS = 4000
 UNKNOWN_COMMAND_MESSAGE = (
@@ -86,7 +87,7 @@ def format_memories(memories):
 
 def handle_command(
     command, database_path=None, ai_client=None, conversation=None, agent_trace=None,
-    *, actions=None, trusted_text=True, record_context=True,
+    *, actions=None, trusted_text=True, record_context=True, research=None, research_results=None,
 ):
     """Execute a command through the shared session and authorization boundary."""
     if not isinstance(command, str) or not command.strip():
@@ -107,6 +108,14 @@ def handle_command(
                 conversation.add_user_message(command)
                 conversation.add_assistant_message(handled)
             return handled
+        if request := research_command(command):
+            if not trusted_text:
+                return "Enter web research requests through trusted text."
+            mode, topic = request
+            result = (research if research is not None else ResearchService.from_environment()).run(mode, topic, ai_client)
+            if research_results is not None:
+                research_results.append(result)
+            return result.render()
         if ai_client is None:
             return UNKNOWN_COMMAND_MESSAGE
         response, private = _handle_ai_request(

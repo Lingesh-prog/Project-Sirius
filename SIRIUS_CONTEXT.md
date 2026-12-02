@@ -66,6 +66,17 @@ test. Use the project venv on Windows and avoid bytecode writes if working
 inside a restricted read-only test sandbox.
 
 
+## Module 5 public web research
+
+`app/tools/web` contains a bounded public HTTP client, an HTML extractor and
+a provider-neutral research service. Wikipedia is the default key-free
+provider, with optional Brave Search for general queries. The shared command
+boundary selects web research only for explicit trusted-text requests. Fetches
+validate every DNS answer and redirect and connect to a vetted literal address.
+Optional synthesis calls `AIClient` with the topic and public excerpts only.
+It has no tool registry, conversation or memory. Actual retrieved links are
+rendered by the research service. Fake HTTP and provider fixtures keep tests offline.
+
 ## Module 4 voice interaction
 
 `app/voice` contains protocols, validated configuration, provider adapters and

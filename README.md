@@ -158,6 +158,19 @@ Run the simulated offline demo with
 `.\.venv\Scripts\python.exe -m examples.synthetic_demo`.
 The demo uses fake AI, desktop and voice providers and temporary SQLite data.
 
+## Public web research
+
+Type `web search <topic>`, `web research <topic>`, or `web read <public URL>`.
+The default provider searches English Wikipedia without a key. For general
+web search, set `SIRIUS_WEB_PROVIDER=brave` and export `SIRIUS_BRAVE_SEARCH_KEY`.
+Set `SIRIUS_WEB_PROVIDER=off` to disable research. A search sends the typed
+query to the provider. A page request sends the URL to its public host. If
+Gemini is configured, research and page-reading may send the topic and bounded
+public excerpts for an optional synthesis. Source URLs come from the search
+or retrieval response. Offline synthesis falls back to excerpts and links.
+The reader supports static HTML and plain text, limits sizes and redirects,
+and rejects local destinations. It cannot render JavaScript-only pages.
+
 ## Roadmap
 
 Next is native Windows desktop and audio acceptance in an isolated user
