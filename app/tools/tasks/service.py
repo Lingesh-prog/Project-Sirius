@@ -1,6 +1,6 @@
 """Task business logic for the Sirius Focus tool."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from app.tools.tasks import repository
 
@@ -12,7 +12,7 @@ COMPLETED_STATUS = "Completed"
 
 def add_task(title, description="", due_date=None, priority="Medium", database_path=None):
     """Create a pending task and return its identifier."""
-    if not title.strip():
+    if not isinstance(title, str) or not title.strip():
         raise ValueError("Task title cannot be empty.")
 
     if priority not in VALID_PRIORITIES:
@@ -23,7 +23,7 @@ def add_task(title, description="", due_date=None, priority="Medium", database_p
     return repository.insert_task(
         title=title,
         description=description,
-        due_date=due_date,
+        due_date=normalize_deadline(due_date),
         priority=priority,
         status=PENDING_STATUS,
         created_at=created_at,
@@ -67,7 +67,9 @@ def update_task(task_id, database_path=None, **fields):
             raise ValueError(f"Field '{name}' cannot be updated.")
         if name not in UPDATABLE_FIELDS:
             raise ValueError(f"Unknown task field '{name}'.")
-        if value is None:
+        if name == "due_date":
+            value = normalize_deadline(value)
+        elif value is None:
             continue
         updates[name] = value
 
@@ -81,3 +83,28 @@ def update_task(task_id, database_path=None, **fields):
         raise ValueError("Priority must be Low, Medium, or High.")
 
     return repository.update_task_fields(task_id, updates, database_path=database_path)
+
+
+
+def normalize_deadline(value):
+    """Validate a calendar date, with null or blank clearing it."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        cleaned = value.strip()
+        if date.fromisoformat(cleaned).isoformat() == cleaned:
+            return cleaned
+    except (AttributeError, ValueError):
+        pass
+    raise ValueError("Task deadline must use YYYY-MM-DD.")
+
+
+def is_overdue(due_date, status, today=None):
+    """A pending task is overdue from the day after its deadline."""
+    if status != PENDING_STATUS:
+        return False
+    try:
+        deadline = normalize_deadline(due_date)
+    except ValueError:
+        return False
+    return deadline is not None and date.fromisoformat(deadline) < (today or date.today())

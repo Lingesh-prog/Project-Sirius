@@ -3,6 +3,23 @@
 from app.storage.database import get_connection
 
 
+def upsert_memory(key, value, at, database_path=None):
+    """Save atomically while retaining the existing ID and creation timestamp."""
+    connection = get_connection(database_path)
+    try:
+        row = connection.execute("""
+            INSERT INTO memories (key, value, created_at, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value, updated_at = excluded.updated_at
+            RETURNING id
+        """, (key, value, at, at)).fetchone()
+        connection.commit()
+        return row[0]
+    finally:
+        connection.close()
+
+
 def insert_memory(key, value, created_at, updated_at, database_path=None):
     """Insert a memory and return its database identifier."""
     connection = get_connection(database_path)

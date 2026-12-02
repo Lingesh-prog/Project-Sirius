@@ -3,7 +3,7 @@
 from app.ai import AIConfigurationError, create_ai_client
 from app.core.assistant import format_tasks, handle_command
 from app.core.conversation import ConversationContext
-from app.tools.tasks.service import add_task, complete_task, delete_task, get_tasks
+from app.tools.tasks.service import add_task, complete_task, get_tasks
 
 
 def _create_optional_ai_client():
@@ -45,12 +45,11 @@ def create_task():
 
     priority = priorities.get(priority_choice, "Medium")
 
-    task_id = add_task(
-        title=title,
-        description=description,
-        due_date=due_date or None,
-        priority=priority,
-    )
+    try:
+        task_id = add_task(title, description, due_date or None, priority)
+    except ValueError as error:
+        print(error)
+        return
 
     print(f"\nTask created successfully! ID: {task_id}")
 
@@ -63,7 +62,6 @@ def complete_existing_task():
     except ValueError:
         print("Please enter a valid task ID.")
         return
-        return
 
     if complete_task(task_id):
         print("Task completed!")
@@ -71,18 +69,13 @@ def complete_existing_task():
         print("Task not found.")
 
 
-def delete_existing_task():
+def delete_existing_task(conversation):
     display_tasks()
-
-    try:
-        task_id = int(input("\nEnter task ID to delete: "))
-    except ValueError:
+    raw_id = input("\nEnter task ID to delete: ").strip()
+    if not raw_id.isascii() or not raw_id.isdecimal() or len(raw_id) > 18:
         print("Please enter a valid task ID.")
-
-    if delete_task(task_id):
-        print("Task deleted.")
-    else:
-        print("Task not found.")
+        return
+    print(handle_command(f"delete task {raw_id}", conversation=conversation))
 
 
 def show_menu():
@@ -118,14 +111,16 @@ def run():
 
         choice = input("Choose an option or enter a task command: ").strip()
 
-        if choice == "1":
+        if not choice or (choice.isdecimal() and choice not in {"1", "2", "3", "4", "5"}):
+            print("Choose a menu option or enter a command.")
+        elif choice == "1":
             create_task()
         elif choice == "2":
             display_tasks()
         elif choice == "3":
             complete_existing_task()
         elif choice == "4":
-            delete_existing_task()
+            delete_existing_task(conversation)
         elif choice == "5":
             print("\nSirius shutting down...")
             print("Goodbye.")

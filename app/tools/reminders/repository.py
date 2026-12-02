@@ -98,3 +98,25 @@ def complete_pending_reminder(reminder_id, database_path=None):
         return cursor.rowcount > 0
     finally:
         connection.close()
+
+
+
+def deliver_pending_reminder(reminder_id, deliver, database_path=None):
+    """Serialize delivery across processes and complete only after callback success."""
+    connection = get_connection(database_path)
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        pending = connection.execute(
+            "SELECT 1 FROM reminders WHERE id = ? AND status = 'Pending'", (reminder_id,)
+        ).fetchone()
+        if not pending:
+            return False
+        if not deliver():
+            return False
+        connection.execute(
+            "UPDATE reminders SET status = 'Completed' WHERE id = ?", (reminder_id,)
+        )
+        connection.commit()
+        return True
+    finally:
+        connection.close()

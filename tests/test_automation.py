@@ -314,7 +314,7 @@ class RegistryAutomationTests(unittest.TestCase):
 
         self.assertIn(TOOL_AUTOMATION_OPEN_URL, names)
         self.assertIn(TOOL_AUTOMATION_LAUNCH_APP, names)
-        self.assertEqual(len(names), 15)
+        self.assertEqual(len(names), 27)
 
     def test_automation_tools_are_state_modifying_never_destructive(self):
         for name in (TOOL_AUTOMATION_OPEN_URL, TOOL_AUTOMATION_LAUNCH_APP):
@@ -427,7 +427,8 @@ class AgentLoopAutomationTests(unittest.TestCase):
         opener = FakeLauncher()
         client = ScriptedAgentClient(
             replies=[
-                tool_json(TOOL_AUTOMATION_OPEN_URL, {"url": "https://example.com"})
+                tool_json(TOOL_AUTOMATION_OPEN_URL, {"url": "https://example.com"}),
+                "All done.",
             ]
         )
         loop = self.make_loop(client)
@@ -435,33 +436,35 @@ class AgentLoopAutomationTests(unittest.TestCase):
         with mock.patch("app.tools.automation.service._open_in_browser", opener):
             response = loop.run(make_context("Open example.com"))
 
-        self.assertEqual(
-            response, "Opening https://example.com in your default browser."
-        )
+        self.assertEqual(response, "All done.")
         self.assertEqual(opener.targets, ["https://example.com"])
-        self.assertEqual(client.calls, 1)  # state-modifying: run ends after one action
-        self.assertEqual(
-            [step.tool_name for step in loop.steps], [TOOL_AUTOMATION_OPEN_URL]
-        )
-        self.assertFalse(loop.steps[0].is_final)
+        # Chaining state-modifying tools continue the run to the final answer.
+        self.assertEqual(client.calls, 2)
+        self.assertEqual(loop.steps[0].tool_name, TOOL_AUTOMATION_OPEN_URL)
+        self.assertEqual([step.is_final for step in loop.steps], [False, True])
 
     def test_ai_can_launch_an_allowlisted_app_through_the_agent_loop(self):
         launcher = FakeLauncher()
         client = ScriptedAgentClient(
-            replies=[tool_json(TOOL_AUTOMATION_LAUNCH_APP, {"app": "Calculator"})]
+            replies=[
+                tool_json(TOOL_AUTOMATION_LAUNCH_APP, {"app": "Calculator"}),
+                "Done.",
+            ]
         )
         loop = self.make_loop(client)
 
         with mock.patch("app.tools.automation.service._launch_executable", launcher):
             response = loop.run(make_context("Open the calculator"))
 
-        self.assertEqual(response, "Launching Calculator.")
+        self.assertEqual(response, "Done.")
         self.assertEqual(launcher.targets, ["calc.exe"])
+        self.assertEqual(client.calls, 2)
 
     def test_automation_failures_produce_clean_observations(self):
         client = ScriptedAgentClient(
             replies=[
-                tool_json(TOOL_AUTOMATION_OPEN_URL, {"url": "https://example.com"})
+                tool_json(TOOL_AUTOMATION_OPEN_URL, {"url": "https://example.com"}),
+                "I could not open that page.",
             ]
         )
         loop = self.make_loop(client)
@@ -472,18 +475,12 @@ class AgentLoopAutomationTests(unittest.TestCase):
         ):
             response = loop.run(make_context("Open example.com"))
 
-        self.assertEqual(
-            response, "Could not open https://example.com in your default browser."
-        )
-        self.assertNotIn("OSError", response)
+        self.assertEqual(response, "Could not open https://example.com in your default browser.")
+        self.assertEqual(client.calls, 1)
         self.assertNotIn("browser exploded", response)
-        self.assertNotIn("Traceback", response)
 
-    def test_the_run_ends_after_one_automation_action_so_repeats_cannot_execute(self):
-        # Automation tools are state modifying: the Module 3.1 loop returns
-        # immediately after the first execution, so an identical repeated
-        # automation call inside one run can never even be attempted. The
-        # launcher must therefore run exactly once, whatever the AI replies.
+
+    def test_identical_automation_repeats_are_skipped_by_the_repetition_guard(self):
         opener = FakeLauncher()
         client = ScriptedAgentClient(
             replies=[
@@ -501,14 +498,14 @@ class AgentLoopAutomationTests(unittest.TestCase):
             response, "Opening https://example.com in your default browser."
         )
         self.assertEqual(opener.targets, ["https://example.com"])  # executed once
-        self.assertEqual(client.calls, 1)  # run ended before the repeat was generated
+        self.assertEqual(client.calls, 2)
         self.assertEqual(
             [(step.tool_name, step.skipped_repeat) for step in loop.steps],
-            [(TOOL_AUTOMATION_OPEN_URL, False)],
+            [(TOOL_AUTOMATION_OPEN_URL, False), (TOOL_AUTOMATION_OPEN_URL, True)],
         )
 
 
-    def test_a_second_automation_action_is_never_executed_in_the_same_run(self):
+    def test_different_automation_actions_chain_within_one_run(self):
         opener = FakeLauncher()
         client = ScriptedAgentClient(
             replies=[
@@ -522,11 +519,14 @@ class AgentLoopAutomationTests(unittest.TestCase):
         with mock.patch("app.tools.automation.service._open_in_browser", opener):
             response = loop.run(make_context("Open two sites"))
 
+        self.assertEqual(response, "done")
         self.assertEqual(
-            response, "Opening https://example.com in your default browser."
+            opener.targets, ["https://example.com", "https://example.org"]
         )
-        self.assertEqual(opener.targets, ["https://example.com"])
-        self.assertEqual(client.calls, 1)
+        self.assertEqual(client.calls, 3)
+        self.assertEqual(
+            [step.is_final for step in loop.steps], [False, False, True]
+        )
 
     def test_security_attempts_never_reach_the_launcher(self):
         attempts = [
@@ -564,7 +564,8 @@ class AgentLoopAutomationTests(unittest.TestCase):
     def test_automation_trace_is_deterministic(self):
         client = ScriptedAgentClient(
             replies=[
-                tool_json(TOOL_AUTOMATION_OPEN_URL, {"url": "https://example.com"})
+                tool_json(TOOL_AUTOMATION_OPEN_URL, {"url": "https://example.com"}),
+                "final",
             ]
         )
         loop = self.make_loop(client)
@@ -576,32 +577,33 @@ class AgentLoopAutomationTests(unittest.TestCase):
 
         lines = loop.render_trace().splitlines()
         self.assertEqual(
-            lines[1], '[1] automation.open_url(url="https://example.com")'
+            lines[1], '[1] automation.open_url(url="[redacted]")'
         )
+        self.assertEqual(lines[2], "[2] final response")
 
     def test_assistant_routes_automation_through_the_same_agent_path(self):
         opener = FakeLauncher()
         client = ScriptedAgentClient(
             replies=[
-                tool_json(TOOL_AUTOMATION_OPEN_URL, {"url": "https://example.com"})
+                tool_json(TOOL_AUTOMATION_OPEN_URL, {"url": "https://example.com"}),
+                "final answer",
             ]
         )
-        trace = []
+        from app.core.conversation import ConversationContext
 
+        session = ConversationContext()
         with mock.patch("app.tools.automation.service._open_in_browser", opener):
-            response = handle_command(
+            proposal = handle_command(
                 "please open https://example.com in my browser",
-                database_path=self.database_path,
-                ai_client=client,
-                agent_trace=trace,
+                database_path=self.database_path, ai_client=client, conversation=session,
             )
+            self.assertEqual(opener.targets, [])
+            token = proposal.split("type confirm ", 1)[1].split(".", 1)[0]
+            response = handle_command(f"confirm {token}", conversation=session)
 
-        self.assertEqual(
-            response, "Opening https://example.com in your default browser."
-        )
+        self.assertEqual(response, "Opening https://example.com in your default browser.")
         self.assertEqual(opener.targets, ["https://example.com"])
-        self.assertEqual(len(trace), 1)
-        self.assertIn("automation.open_url", trace[0])
+        self.assertEqual(client.calls, 1)
 
 
 if __name__ == "__main__":

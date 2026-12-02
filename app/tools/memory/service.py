@@ -20,20 +20,7 @@ def save_memory(key, value, database_path=None):
     value = _validate_text("value", value)
     now = datetime.now().isoformat(timespec="seconds")
 
-    existing = repository.find_memory_by_key(key, database_path=database_path)
-    if existing is not None:
-        repository.update_memory_value(
-            key, value, updated_at=now, database_path=database_path
-        )
-        return existing[0]
-
-    return repository.insert_memory(
-        key=key,
-        value=value,
-        created_at=now,
-        updated_at=now,
-        database_path=database_path,
-    )
+    return repository.upsert_memory(key, value, now, database_path=database_path)
 
 
 def list_memories(database_path=None):

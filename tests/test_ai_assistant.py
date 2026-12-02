@@ -50,6 +50,8 @@ class AIAssistantTests(unittest.TestCase):
         self.temporary_directory = tempfile.TemporaryDirectory()
         self.database_path = Path(self.temporary_directory.name) / "ai-assistant-test.db"
         initialize_database(self.database_path)
+        self.default_context = ConversationContext()
+        self.command('privacy memory on')
 
     def tearDown(self):
         self.temporary_directory.cleanup()
@@ -59,8 +61,12 @@ class AIAssistantTests(unittest.TestCase):
             text,
             database_path=self.database_path,
             ai_client=ai_client,
-            conversation=conversation,
+            conversation=self.default_context if conversation is None else conversation,
         )
+
+    def approve(self, proposal):
+        token = proposal.split('type confirm ', 1)[1].split('.', 1)[0]
+        return self.command(f'confirm {token}')
 
     def fake_client(self, reply):
         return FakeAIClient(reply=reply)
@@ -158,14 +164,14 @@ class AIAssistantTests(unittest.TestCase):
 
         response = self.command("please remove the Delete me task", ai_client=client)
 
-        self.assertIn("confirm delete task 1", response)
-        self.assertIn("'Delete me'", response)
+        self.assertIn("Approve tasks.delete", response)
+        self.assertIn('"Delete me"', response)
         self.assertEqual(len(service.get_tasks(database_path=self.database_path)), 1)
 
     def test_confirmed_task_delete_removes_the_task(self):
         service.add_task("Delete me", database_path=self.database_path)
 
-        self.assertEqual(self.command("confirm delete task 1"), "Task deleted.")
+        self.assertEqual(self.approve(self.command("delete task 1")), "Task deleted.")
         self.assertEqual(service.get_tasks(database_path=self.database_path), [])
 
     def test_unconfirmed_destructive_request_keeps_the_task(self):
@@ -185,7 +191,7 @@ class AIAssistantTests(unittest.TestCase):
 
         response = self.command("please remove my dentist reminder", ai_client=client)
 
-        self.assertIn("confirm delete reminder 1", response)
+        self.assertIn("Approve reminders.delete", response)
         self.assertEqual(len(reminder_service.list_reminders(self.database_path)), 1)
 
     def test_confirmed_reminder_delete_removes_the_reminder(self):
@@ -193,11 +199,11 @@ class AIAssistantTests(unittest.TestCase):
             "Call dentist", "2026-09-01T10:00", self.database_path
         )
 
-        self.assertEqual(self.command("confirm delete reminder 1"), "Reminder deleted.")
+        self.assertEqual(self.approve(self.command("delete reminder 1")), "Reminder deleted.")
         self.assertEqual(reminder_service.list_reminders(self.database_path), [])
 
     def test_missing_task_on_confirmation_is_reported(self):
-        self.assertEqual(self.command("confirm delete task 99"), "Task not found.")
+        self.assertEqual(self.command("confirm delete task 99"), "There is no pending action.")
 
     def test_requests_outside_sirius_are_declined(self):
         client = self.fake_client(tool_reply(None, {}))
@@ -212,7 +218,7 @@ class AIAssistantTests(unittest.TestCase):
         response = self.command("Show my tasks", ai_client=client)
 
         self.assertIn("AI assistant is unavailable", response)
-        self.assertIn("quota exceeded", response)
+        self.assertNotIn("quota exceeded", response)
 
     def test_configuration_error_is_reported_gracefully(self):
         client = FakeAIClient(error=AIConfigurationError("missing key"))
@@ -251,7 +257,7 @@ class AIAssistantTests(unittest.TestCase):
         )
         self.assertIn("[1] Direct command", self.command("list tasks"))
         self.assertEqual(self.command("complete task 1"), "Task completed!")
-        self.assertEqual(self.command("delete task 1"), "Task deleted.")
+        self.assertEqual(self.approve(self.command("delete task 1")), "Task deleted.")
 
         self.assertEqual(client.prompts, [])
 
@@ -328,7 +334,7 @@ class AIAssistantTests(unittest.TestCase):
         self.assertEqual(client.prompts, [])
         self.assertEqual(
             [role for role, _text in context.get_messages()],
-            ["user", "assistant", "user", "assistant"],
+            ["user", "assistant"],
         )
 
     def test_destructive_followup_still_requires_confirmation(self):
@@ -349,7 +355,7 @@ class AIAssistantTests(unittest.TestCase):
             "delete it please", ai_client=client, conversation=context
         )
 
-        self.assertIn("confirm delete task 1", response)
+        self.assertIn("Approve tasks.delete", response)
         self.assertEqual(len(service.get_tasks(database_path=self.database_path)), 1)
 
     def test_malformed_reply_with_context_is_handled_safely(self):
@@ -516,14 +522,14 @@ class AIAssistantTests(unittest.TestCase):
 
         response = self.command("Forget memory 1", ai_client=client)
 
-        self.assertIn("confirm delete memory 1", response)
-        self.assertIn("'old project notes'", response)
+        self.assertIn("Approve memory.delete", response)
+        self.assertIn('"old project notes"', response)
         self.assertEqual(len(memory_service.list_memories(self.database_path)), 1)
 
     def test_confirmed_memory_delete_removes_it(self):
         memory_service.save_memory("old project notes", "obsolete", self.database_path)
 
-        self.assertEqual(self.command("confirm delete memory 1"), "Memory deleted.")
+        self.assertEqual(self.approve(self.command("delete memory 1")), "Memory deleted.")
         self.assertEqual(memory_service.list_memories(self.database_path), [])
 
     def test_unconfirmed_memory_delete_keeps_it(self):
@@ -540,8 +546,8 @@ class AIAssistantTests(unittest.TestCase):
 
         response = self.command("forget memory 42", ai_client=client)
 
-        self.assertIn("confirm delete memory 42", response)
-        self.assertEqual(self.command("confirm delete memory 42"), "Memory not found.")
+        self.assertIn("Approve memory.delete", response)
+        self.assertEqual(self.approve(response), "Memory not found.")
 
     def test_memory_save_with_invalid_arguments_is_not_executed(self):
         client = self.fake_client(
@@ -608,6 +614,7 @@ class AIAssistantTests(unittest.TestCase):
 
     def test_relevant_memories_reach_the_ai_separated_from_conversation(self):
         context = ConversationContext()
+        self.command('privacy memory on', conversation=context)
         context.add_user_message("hello")
         context.add_assistant_message("Hi there!")
         memory_service.save_memory("wifi password", "secret123", self.database_path)
@@ -649,6 +656,7 @@ class AIAssistantTests(unittest.TestCase):
     def test_end_to_end_context_assembly_passes_memories_and_conversation_cleanly(self):
         memory_service.save_memory("project code", "SIRIUS-42", self.database_path)
         context = ConversationContext()
+        self.command('privacy memory on', conversation=context)
         context.add_user_message("start project")
         context.add_assistant_message("Project started.")
 
@@ -683,7 +691,7 @@ class AIAssistantTests(unittest.TestCase):
 
         response = self.command("remove that task", ai_client=client, conversation=context)
 
-        self.assertIn(f"confirm delete task {task_id}", response)
+        self.assertIn(f'"task_id": {task_id}', response)
         self.assertIn("This cannot be undone.", response)
         self.assertEqual(len(service.get_tasks(database_path=self.database_path)), 1)
 

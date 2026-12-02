@@ -51,8 +51,8 @@ def handle_ai_interaction(
             conversation_history=context.conversation_history,
             relevant_memories=context.relevant_memories,
         )
-    except AIError as error:
-        return f"AI assistant is unavailable right now: {error}"
+    except AIError:
+        return "AI assistant is unavailable right now."
     except Exception:
         return UNEXPECTED_ERROR_MESSAGE
 

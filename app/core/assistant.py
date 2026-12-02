@@ -1,41 +1,35 @@
-"""Assistant that coordinates the Sirius Focus tools."""
+"""Shared text and voice command boundary for SIRIUS."""
 
+import json
 from datetime import datetime
 
 from app.core.agent.loop import AgentLoop
+from app.core.authorization import ActionKind, action_kind
 from app.core.context_assembly import assemble_context
 from app.core.intents import (
-    ADD_REMINDER,
-    ADD_TASK,
-    COMPLETE_REMINDER,
-    COMPLETE_TASK,
-    CONFIRM_DELETE_MEMORY,
-    CONFIRM_DELETE_REMINDER,
-    CONFIRM_DELETE_TASK,
-    DELETE_REMINDER,
-    DELETE_TASK,
-    LIST_REMINDERS,
-    LIST_TASKS,
-    route_command,
+    ADD_REMINDER, ADD_TASK, COMPLETE_REMINDER, COMPLETE_TASK,
+    DELETE_REMINDER, DELETE_TASK, LIST_REMINDERS, LIST_TASKS, route_command,
 )
 from app.core.memory_context import collect_relevant_memories
-from app.core.tools import (
-    TOOL_MEMORY_DELETE,
-    TOOL_REMINDERS_DELETE,
-    TOOL_TASKS_DELETE,
-    build_tool_catalog,
-)
+from app.core.tool_registry import build_default_registry
+from app.core.tools import build_tool_catalog
+from app.tools.desktop import service as desktop
 from app.tools.memory import service as memory_service
 from app.tools.reminders import service as reminder_service
 from app.tools.tasks import service
 
-
+MAX_COMMAND_CHARS = 4000
 UNKNOWN_COMMAND_MESSAGE = (
     "Unknown command. Try: add task <title>, list tasks, "
     "complete task <id>, or delete task <id>, "
     "add reminder <text> at <YYYY-MM-DDTHH:MM>, list reminders, "
     "complete reminder <id>, or delete reminder <id>."
 )
+
+_DELETE_TOOLS = {
+    DELETE_TASK: ("tasks.delete", "task_id"),
+    DELETE_REMINDER: ("reminders.delete", "reminder_id"),
+}
 
 
 def format_tasks(tasks):
@@ -51,6 +45,8 @@ def format_tasks(tasks):
             f"    Status   : {status}",
             f"    Due      : {due_date or 'No deadline'}",
         ))
+        if service.is_overdue(due_date, status):
+            lines.append("    Overdue")
         if description:
             lines.append(f"    Details  : {description}")
     lines.append("================================")
@@ -89,183 +85,234 @@ def format_memories(memories):
 
 
 def handle_command(
-    command, database_path=None, ai_client=None, conversation=None, agent_trace=None
+    command, database_path=None, ai_client=None, conversation=None, agent_trace=None,
+    *, actions=None, trusted_text=True,
 ):
-    """Execute one command and record the exchange in the conversation context.
+    """Execute a command through the shared session and authorization boundary."""
+    if not isinstance(command, str) or not command.strip():
+        return "Enter a command."
+    if len(command) > MAX_COMMAND_CHARS:
+        return f"Commands are limited to {MAX_COMMAND_CHARS} characters."
+    command = command.strip()
+    if actions is None and conversation is not None:
+        actions = conversation.actions
+    try:
+        control = _control(command, actions, trusted_text)
+        if control is not None:
+            return control
+        intent = route_command(command)
+        handled = _deterministic(intent, command, database_path, actions)
+        if handled is not None:
+            if conversation is not None and intent.name in (ADD_TASK, ADD_REMINDER, COMPLETE_TASK, COMPLETE_REMINDER):
+                conversation.add_user_message(command)
+                conversation.add_assistant_message(handled)
+            return handled
+        if ai_client is None:
+            return UNKNOWN_COMMAND_MESSAGE
+        response, private = _handle_ai_request(
+            command, ai_client, database_path, conversation, agent_trace, actions
+        )
+        if conversation is not None and not private:
+            conversation.add_user_message(command)
+            conversation.add_assistant_message(response)
+        return response
+    except Exception:
+        return "SIRIUS could not complete that command."
 
-    When *agent_trace* is a list and the AI agent path runs, one deterministic
-    rendered trace of the agent's steps is appended to it. Deterministic
-    commands never touch it.
-    """
-    response = _resolve_command(
-        command,
-        database_path=database_path,
-        ai_client=ai_client,
-        conversation=conversation,
-        agent_trace=agent_trace,
-    )
 
-    if conversation is not None:
-        conversation.add_user_message(command)
-        conversation.add_assistant_message(response)
+def _control(command, actions, trusted_text):
+    fields = command.split(maxsplit=1)
+    control = fields[0]
+    value = fields[1] if len(fields) == 2 else ""
+    control = control.lower()
+    if control == "confirm":
+        if actions is None:
+            return "There is no pending action."
+        return actions.confirm(value.strip(), trusted=trusted_text)
+    if control == "cancel" and not value:
+        if not trusted_text:
+            return "Cancel this action through trusted text input."
+        if actions is not None:
+            actions.cancel()
+        return "Pending action cancelled."
+    if control == "privacy" and value.lower() in {"memory on", "memory off"}:
+        if not trusted_text or actions is None:
+            return "Change privacy settings through trusted session text."
+        actions.share_memory = value.lower().endswith(" on")
+        return "Provider memory sharing is " + ("on." if actions.share_memory else "off.")
+    if control != "desktop":
+        return None
+    fields = value.split(maxsplit=1)
+    option = fields[0].lower() if fields else ""
+    target = fields[1] if len(fields) == 2 else ""
+    if option == "status":
+        enabled = actions is not None and actions.desktop_enabled
+        return f"Desktop capability: {desktop.capability_status()}. Session access: {'on' if enabled else 'off'}."
+    if not trusted_text or actions is None:
+        return "Change desktop settings through trusted session text."
+    if option == "off":
+        actions.desktop_enabled = False
+        actions.desktop_target = None
+        actions.cancel()
+        return "Desktop access is off."
+    if option == "on":
+        actions.desktop_enabled = desktop.capability_status() == "available"
+        return "Desktop access is on." if actions.desktop_enabled else "Desktop capability is unavailable."
+    if not actions.desktop_enabled:
+        return "Desktop access is off. Type desktop on first."
+    if option == "windows":
+        return "Available windows: " + json.dumps(desktop.list_windows())
+    if option == "select":
+        actions.cancel()
+        actions.desktop_target = None
+        try:
+            actions.desktop_target = desktop.select_target(target)
+        except (ValueError, RuntimeError) as error:
+            return str(error)
+        return f"Approved window: {json.dumps(actions.desktop_target.title)}."
+    if option == "capture" and target.lower() == "screen":
+        return actions.propose(
+            "desktop.capture_screen",
+            "Capture the full primary screen as a private local file?",
+            lambda: _capture_full_screen(actions),
+        )
+    return "Try desktop status, desktop on, desktop select <title>, desktop capture screen, or desktop off."
 
-    return response
+
+def _capture_full_screen(actions):
+    if not actions.desktop_enabled:
+        return "Desktop access is off."
+    path = desktop.capture_screen()
+    return f"Screenshot saved to {path}." if path else "Could not capture the screen."
 
 
-def _resolve_command(
-    command, database_path=None, ai_client=None, conversation=None, agent_trace=None
-):
-    """Route and execute one command without touching conversation context."""
-    intent = route_command(command)
-
+def _deterministic(intent, command, database_path, actions):
     if intent.name == ADD_TASK:
         task_id = service.add_task(intent.title, database_path=database_path)
         return f"Task created successfully! ID: {task_id}"
-
     if intent.name == ADD_REMINDER:
         try:
-            reminder_id = reminder_service.create_reminder(
-                intent.text, intent.remind_at, database_path=database_path
-            )
+            reminder_id = reminder_service.create_reminder(intent.text, intent.remind_at, database_path)
         except ValueError as error:
             return f"Reminder not created. {error}"
         return f"Reminder created successfully! ID: {reminder_id}"
-
     if intent.name == LIST_TASKS:
-        return format_tasks(service.get_tasks(database_path=database_path))
-
+        return format_tasks(service.get_tasks(database_path))
     if intent.name == LIST_REMINDERS:
-        return format_reminders(
-            reminder_service.list_reminders(database_path=database_path)
-        )
-
+        return format_reminders(reminder_service.list_reminders(database_path))
     if intent.name == COMPLETE_TASK:
-        if service.complete_task(intent.task_id, database_path=database_path):
-            return "Task completed!"
-        return "Task not found."
-
-    if intent.name == DELETE_TASK:
-        if service.delete_task(intent.task_id, database_path=database_path):
-            return "Task deleted."
-        return "Task not found."
-
-    if intent.name in (DELETE_TASK, CONFIRM_DELETE_TASK):
-        if service.delete_task(intent.task_id, database_path=database_path):
-            return "Task deleted."
-        return "Task not found."
-
+        return "Task completed!" if service.complete_task(intent.task_id, database_path) else "Task not found."
     if intent.name == COMPLETE_REMINDER:
-        if reminder_service.mark_reminder_completed(
-            intent.reminder_id, database_path=database_path
-        ):
-            return "Reminder completed!"
-        return "Reminder not found."
-
-    if intent.name in (DELETE_REMINDER, CONFIRM_DELETE_REMINDER):
-        if reminder_service.delete_reminder(
-            intent.reminder_id, database_path=database_path
-        ):
-            return "Reminder deleted."
-        return "Reminder not found."
-
-    if intent.name == CONFIRM_DELETE_MEMORY:
-        if memory_service.delete_memory(
-            intent.memory_id, database_path=database_path
-        ):
-            return "Memory deleted."
-        return "Memory not found."
-
-    return _handle_unrecognized(
-        command, ai_client, database_path, conversation, agent_trace
-    )
+        completed = reminder_service.mark_reminder_completed(intent.reminder_id, database_path)
+        return "Reminder completed!" if completed else "Reminder not found."
+    if intent.name in _DELETE_TOOLS:
+        name, field = _DELETE_TOOLS[intent.name]
+        tool = build_default_registry().get(name)
+        return _authorize(tool, {field: getattr(intent, field)}, database_path, actions)
+    lower = command.lower()
+    if lower == "memory list":
+        return format_memories(memory_service.list_memories(database_path))
+    if lower.startswith("memory search "):
+        return format_memories(memory_service.search_memories(command[14:].strip(), database_path))
+    if lower.startswith("memory save ") and "=" in command:
+        key, value = command[12:].split("=", 1)
+        memory_id = memory_service.save_memory(key, value, database_path)
+        return f"Memory saved. ID: {memory_id}"
+    if lower.startswith("delete memory "):
+        identifier = command[14:]
+        if identifier.isascii() and identifier.isdecimal() and len(identifier) <= 18:
+            tool = build_default_registry().get("memory.delete")
+            return _authorize(tool, {"memory_id": int(identifier)}, database_path, actions)
+    return None
 
 
-def _handle_unrecognized(
-    command, ai_client, database_path, conversation=None, agent_trace=None
-):
-    """Route unrecognized input to the AI tool path when AI is configured."""
-    if ai_client is None:
-        return UNKNOWN_COMMAND_MESSAGE
+def _authorize(tool, arguments, database_path, actions):
+    kind = action_kind(tool)
+    if kind in (ActionKind.READ, ActionKind.WRITE):
+        return None
+    if actions is None:
+        return "This action requires an interactive session with text confirmation."
+    target = None
+    if tool.name.startswith("desktop."):
+        if not actions.desktop_enabled or desktop.capability_status() != "available":
+            return "Desktop access is unavailable or disabled."
+        if tool.name in {"desktop.list_windows", "desktop.get_active_window"}:
+            return None
+        target = actions.desktop_target
+        if target is None:
+            return "Select an approved window with desktop select <title>."
+    prepare_input = target is not None and tool.name in {
+        "desktop.press_key", "desktop.hotkey", "desktop.type_text",
+        "desktop.move_mouse", "desktop.click", "desktop.double_click", "desktop.capture_screen",
+    }
+    foreground = desktop.foreground_handle() if prepare_input else None
+    arguments = tool.validate(arguments)
+    scope = f" for approved window {json.dumps(target.title)}" if target else ""
+    summary = f"Approve {tool.name}{scope} with {json.dumps(arguments, sort_keys=True)}?"
+    if prepare_input:
+        summary += " SIRIUS may focus the approved window first."
+    if kind is ActionKind.DESTRUCTIVE:
+        summary += " This cannot be undone."
+        lists = {
+            "tasks.delete": service.get_tasks,
+            "reminders.delete": reminder_service.list_reminders,
+            "memory.delete": memory_service.list_memories,
+        }
+        identifier = next(iter(arguments.values()))
+        for row in lists[tool.name](database_path):
+            if row[0] == identifier:
+                summary += f" Target: {json.dumps(row[1])}."
+                break
 
-    return _handle_ai_request(
-        command, ai_client, database_path, conversation, agent_trace
-    )
+    def execute():
+        if target is None:
+            return tool.execute(arguments, database_path)
+        if not actions.desktop_enabled or actions.desktop_target != target:
+            return "The approved desktop target changed. No action was taken."
+        with desktop.use_target(target):
+            if prepare_input:
+                try:
+                    desktop.prepare_input(foreground)
+                except ValueError as error:
+                    return str(error)
+            return tool.execute(arguments, database_path)
+
+    return actions.propose(tool.name, summary, execute)
 
 
-def _handle_ai_request(
-    command, ai_client, database_path, conversation=None, agent_trace=None
-):
-    """Turn natural language into validated agent steps and run them safely."""
-    memories = collect_relevant_memories(command, database_path=database_path)
+def _handle_ai_request(command, ai_client, database_path, conversation, agent_trace, actions):
+    allowed = set()
+    share_memory = actions is not None and actions.share_memory
+    desktop_enabled = actions is not None and actions.desktop_enabled and desktop.capability_status() == "available"
+    registry = build_default_registry()
+    for tool in registry.list_tools():
+        if tool.name.startswith("desktop.") and not desktop_enabled:
+            registry.unregister(tool.name)
+        elif tool.name in {"memory.list", "memory.search"} and not share_memory:
+            registry.unregister(tool.name)
+        else:
+            allowed.add(tool.name)
+    memories = collect_relevant_memories(command, database_path) if share_memory else None
     context = assemble_context(
         user_request=command,
         conversation_history=conversation,
         relevant_memories=memories,
-        tool_catalog=build_tool_catalog(),
+        tool_catalog=build_tool_catalog(allowed),
         today=datetime.now().strftime("%Y-%m-%d (%A)"),
     )
+    private = False
+
+    def authorize(tool, arguments):
+        nonlocal private
+        private = action_kind(tool) in (ActionKind.DESTRUCTIVE, ActionKind.EXTERNAL, ActionKind.CAPTURE)
+        return _authorize(tool, arguments, database_path, actions)
 
     loop = AgentLoop(
-        ai_client=ai_client,
-        database_path=database_path,
-        build_confirmation_fn=_build_destructive_confirmation,
+        ai_client=ai_client, tool_registry=registry, database_path=database_path,
+        authorize_action=authorize,
+        disclose_observation=lambda name: not name.startswith("desktop.") and (share_memory or not name.startswith("memory.")),
     )
     response = loop.run(context)
-
-    if agent_trace is not None:
-        trace = loop.render_trace()
-        if trace:
-            agent_trace.append(trace)
-
-    return response
-
-
-def _build_destructive_confirmation(tool, arguments, database_path):
-    """Ask the user to confirm a destructive AI request explicitly.
-
-    The AI path never executes destructive tools; deletion happens only
-    after the user replies with the exact deterministic confirm command.
-    """
-    if tool == TOOL_TASKS_DELETE:
-        task_id = arguments["task_id"]
-        target = _describe_task(task_id, database_path)
-        confirm_command = f"confirm delete task {task_id}"
-    elif tool == TOOL_REMINDERS_DELETE:
-        reminder_id = arguments["reminder_id"]
-        target = _describe_reminder(reminder_id, database_path)
-        confirm_command = f"confirm delete reminder {reminder_id}"
-    elif tool == TOOL_MEMORY_DELETE:
-        memory_id = arguments["memory_id"]
-        target = _describe_memory(memory_id, database_path)
-        confirm_command = f"confirm delete memory {memory_id}"
-    else:
-        # Defense in depth: only the three known destructive tools can get
-        # here; anything else is never confirmed or executed.
-        return UNKNOWN_COMMAND_MESSAGE
-
-    return (
-        f"You asked me to delete {target}. This cannot be undone.\n"
-        f"To confirm, reply exactly: {confirm_command}\n"
-        "Any other reply cancels the deletion."
-    )
-
-
-def _describe_task(task_id, database_path):
-    for task in service.get_tasks(database_path=database_path):
-        if task[0] == task_id:
-            return f"task {task_id} ('{task[1]}')"
-    return f"task {task_id}"
-
-
-def _describe_reminder(reminder_id, database_path):
-    for reminder in reminder_service.list_reminders(database_path=database_path):
-        if reminder[0] == reminder_id:
-            return f"reminder {reminder_id} ('{reminder[1]}')"
-    return f"reminder {reminder_id}"
-
-
-def _describe_memory(memory_id, database_path):
-    for memory in memory_service.list_memories(database_path=database_path):
-        if memory[0] == memory_id:
-            return f"memory {memory_id} ('{memory[1]}')"
-    return f"memory {memory_id}"
+    if agent_trace is not None and (trace := loop.render_trace()):
+        agent_trace.append(trace)
+    return response, private or any(step.tool_name and step.tool_name.startswith("memory.") for step in loop.steps)

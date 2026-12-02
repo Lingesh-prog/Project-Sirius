@@ -40,7 +40,7 @@ class ResponseHandlerTests(unittest.TestCase):
 
         result = handle_ai_interaction(mock_client, context)
         self.assertIn("AI assistant is unavailable right now", result)
-        self.assertIn("503 Service Unavailable", result)
+        self.assertNotIn("503 Service Unavailable", result)
 
     def test_configuration_error_handling(self):
         mock_client = mock.Mock()
@@ -49,7 +49,7 @@ class ResponseHandlerTests(unittest.TestCase):
 
         result = handle_ai_interaction(mock_client, context)
         self.assertIn("AI assistant is unavailable right now", result)
-        self.assertIn("API key missing", result)
+        self.assertNotIn("API key missing", result)
 
     def test_unexpected_ai_client_exception_is_handled_gracefully(self):
         mock_client = mock.Mock()

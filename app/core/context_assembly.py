@@ -198,7 +198,7 @@ def _normalize_memories(relevant_memories):
         return relevant_memories.strip() or None
 
     if isinstance(relevant_memories, (list, tuple)):
-        return render_memories(relevant_memories)
+        return render_memories(relevant_memories)[:2000] if relevant_memories else None
 
     raise ValueError(
         "Relevant memories must be a string, sequence of memory rows, or None."

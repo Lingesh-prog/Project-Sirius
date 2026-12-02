@@ -15,11 +15,13 @@ any OS call. Launchers are injectable so tests never open real browsers or
 start real applications.
 """
 
+import ctypes
 import os
+import sys
+from pathlib import Path
 import webbrowser
-from urllib.parse import urlsplit
 
-from app.core.tools import ALLOWED_URL_SCHEMES, SAFE_AUTOMATION_APPS
+from app.core.tools import SAFE_AUTOMATION_APPS, TOOL_AUTOMATION_OPEN_URL, validate_tool_request
 
 
 def open_url(url, open_url_fn=None):
@@ -56,18 +58,9 @@ def launch_app(app, launch_fn=None):
 
 def _require_allowed_url(url):
     """Re-check the URL rules at the OS boundary (defense in depth)."""
-    if not isinstance(url, str) or not url.strip():
+    if not isinstance(url, str) or url != url.strip():
         raise ValueError("A URL is required to open a link.")
-    if any(character.isspace() for character in url):
-        raise ValueError("A URL cannot contain whitespace.")
-    try:
-        parts = urlsplit(url)
-    except ValueError as error:
-        raise ValueError(
-            "Only well-formed http and https links can be opened."
-        ) from error
-    if parts.scheme.lower() not in ALLOWED_URL_SCHEMES or not parts.netloc:
-        raise ValueError("Only http and https links can be opened.")
+    validate_tool_request(TOOL_AUTOMATION_OPEN_URL, {"url": url})
 
 
 def _require_allowed_app(app):
@@ -91,4 +84,11 @@ def _open_in_browser(url):
 
 def _launch_executable(executable):
     """Start one allowlisted executable with no shell and no arguments."""
-    os.startfile(executable)
+    if sys.platform != "win32":
+        return False
+    directory = ctypes.create_unicode_buffer(32768)
+    size = ctypes.windll.kernel32.GetSystemDirectoryW(directory, len(directory))
+    if not 0 < size < len(directory):
+        return False
+    os.startfile(str(Path(directory.value) / executable))
+    return True

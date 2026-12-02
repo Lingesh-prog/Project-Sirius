@@ -1,6 +1,6 @@
 """Business logic for the SIRIUS reminder tool."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from app.tools.reminders import repository
 
@@ -64,13 +64,13 @@ def get_due_reminders(now=None, database_path=None):
     parsed datetimes, and reminders with unparsable times are skipped so
     one bad row cannot halt scheduling.
     """
-    moment = now if now is not None else datetime.now()
+    moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
 
     due_reminders = []
     for reminder in repository.fetch_pending_reminders(database_path=database_path):
         try:
-            remind_at = datetime.fromisoformat(reminder[2])
-        except (TypeError, ValueError):
+            remind_at = datetime.fromisoformat(reminder[2]).astimezone(timezone.utc)
+        except (TypeError, ValueError, OverflowError, OSError):
             continue
 
         if remind_at <= moment:

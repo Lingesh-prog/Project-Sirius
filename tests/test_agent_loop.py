@@ -326,7 +326,7 @@ class AgentLoopTests(unittest.TestCase):
         response = loop.run(make_context("Show tasks"))
 
         self.assertIn("AI assistant is unavailable right now", response)
-        self.assertIn("quota exceeded", response)
+        self.assertNotIn("quota exceeded", response)
 
     def test_unexpected_error_on_the_first_step_leaks_no_details(self):
         client = ScriptedAgentClient(error=RuntimeError("socket exploded"))

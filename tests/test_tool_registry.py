@@ -20,6 +20,18 @@ from app.core.tools import (
     TOOL_ARGUMENT_SPECS,
     TOOL_AUTOMATION_LAUNCH_APP,
     TOOL_AUTOMATION_OPEN_URL,
+    TOOL_DESKTOP_CAPTURE_SCREEN,
+    TOOL_DESKTOP_CLICK,
+    TOOL_DESKTOP_DOUBLE_CLICK,
+    TOOL_DESKTOP_FOCUS_WINDOW,
+    TOOL_DESKTOP_GET_ACTIVE_WINDOW,
+    TOOL_DESKTOP_HOTKEY,
+    TOOL_DESKTOP_LIST_WINDOWS,
+    TOOL_DESKTOP_MAXIMIZE_WINDOW,
+    TOOL_DESKTOP_MINIMIZE_WINDOW,
+    TOOL_DESKTOP_MOVE_MOUSE,
+    TOOL_DESKTOP_PRESS_KEY,
+    TOOL_DESKTOP_TYPE_TEXT,
     TOOL_MEMORY_DELETE,
     TOOL_MEMORY_LIST,
     TOOL_MEMORY_SAVE,
@@ -57,6 +69,18 @@ EXPECTED_SAFETY_TIERS = {
     TOOL_MEMORY_DELETE: SafetyTier.DESTRUCTIVE,
     TOOL_AUTOMATION_OPEN_URL: SafetyTier.STATE_MODIFYING,
     TOOL_AUTOMATION_LAUNCH_APP: SafetyTier.STATE_MODIFYING,
+    TOOL_DESKTOP_LIST_WINDOWS: SafetyTier.READ_ONLY,
+    TOOL_DESKTOP_GET_ACTIVE_WINDOW: SafetyTier.READ_ONLY,
+    TOOL_DESKTOP_CAPTURE_SCREEN: SafetyTier.SENSITIVE_CAPTURE,
+    TOOL_DESKTOP_FOCUS_WINDOW: SafetyTier.STATE_MODIFYING,
+    TOOL_DESKTOP_MINIMIZE_WINDOW: SafetyTier.STATE_MODIFYING,
+    TOOL_DESKTOP_MAXIMIZE_WINDOW: SafetyTier.STATE_MODIFYING,
+    TOOL_DESKTOP_PRESS_KEY: SafetyTier.STATE_MODIFYING,
+    TOOL_DESKTOP_HOTKEY: SafetyTier.STATE_MODIFYING,
+    TOOL_DESKTOP_TYPE_TEXT: SafetyTier.STATE_MODIFYING,
+    TOOL_DESKTOP_MOVE_MOUSE: SafetyTier.STATE_MODIFYING,
+    TOOL_DESKTOP_CLICK: SafetyTier.STATE_MODIFYING,
+    TOOL_DESKTOP_DOUBLE_CLICK: SafetyTier.STATE_MODIFYING,
 }
 
 
@@ -71,8 +95,8 @@ class DefaultRegistryTests(unittest.TestCase):
     def setUp(self):
         self.registry = build_default_registry()
 
-    def test_contains_exactly_the_fifteen_standard_tools(self):
-        self.assertEqual(len(self.registry.list_tools()), 15)
+    def test_contains_exactly_the_twenty_seven_standard_tools(self):
+        self.assertEqual(len(self.registry.list_tools()), 27)
         self.assertEqual(set(self.registry.get_tool_names()), set(EXPECTED_SAFETY_TIERS))
 
     def test_every_tool_has_the_correct_safety_tier(self):

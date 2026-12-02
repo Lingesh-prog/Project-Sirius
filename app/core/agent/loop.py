@@ -14,6 +14,10 @@ execution cycle with safety boundaries:
 8. Every run exposes a deterministic, compact step trace (render_trace()).
 9. Observations fed back into follow-up steps are size-bounded
    (max_observation_chars) so the per-run context stays finite.
+10. State-modifying tools end the run with their observation unless the
+   tool opted into chaining (Tool(chaining=True)); the desktop and
+   automation chaining actions continue the bounded loop so multi-action
+   sequences stay possible without weakening any other boundary.
 """
 
 import json
@@ -28,7 +32,7 @@ from app.core.response_handler import (
     _extract_json_candidates,
     _is_attempted_tool_call,
 )
-from app.core.tool_registry import SafetyTier, ToolRegistry, build_default_registry
+from app.core.tool_registry import ActionFailure, SafetyTier, ToolRegistry, build_default_registry
 from app.core.tools import (
     ToolResponseError,
     ToolValidationError,
@@ -85,6 +89,8 @@ class AgentLoop:
         max_observation_chars: int = DEFAULT_MAX_OBSERVATION_CHARS,
         database_path: Optional[str] = None,
         build_confirmation_fn: Optional[Callable] = None,
+        authorize_action: Optional[Callable] = None,
+        disclose_observation: Optional[Callable] = None,
     ):
         if not isinstance(max_steps, int) or isinstance(max_steps, bool) or max_steps < 1:
             raise ValueError("max_steps must be a whole number of at least 1.")
@@ -103,6 +109,8 @@ class AgentLoop:
         self.max_observation_chars = max_observation_chars
         self.database_path = database_path
         self.build_confirmation_fn = build_confirmation_fn
+        self.authorize_action = authorize_action
+        self.disclose_observation = disclose_observation
         self.steps: List[AgentStep] = []
 
     def run(self, context) -> str:
@@ -122,15 +130,15 @@ class AgentLoop:
                     conversation_history=context.conversation_history,
                     relevant_memories=context.relevant_memories,
                 )
-            except AIError as error:
-                return f"AI assistant is unavailable right now: {error}"
+            except AIError:
+                return self._after_progress("AI assistant is unavailable right now.", last_observation)
             except IndexError:
                 # Scripted test fakes that provided single-turn responses
                 if last_observation is not None:
                     return last_observation
                 return EMPTY_RESPONSE_MESSAGE
             except Exception:
-                return UNEXPECTED_ERROR_MESSAGE
+                return self._after_progress(UNEXPECTED_ERROR_MESSAGE, last_observation)
 
             if not isinstance(reply, str) or not reply.strip():
                 if last_observation is not None:
@@ -192,15 +200,24 @@ class AgentLoop:
             try:
                 validated_args = tool.validate(arguments)
             except ToolValidationError as error:
-                return f"That request is not supported: {error}"
+                return self._after_progress(f"That request is not supported: {error}", last_observation)
+
+            if self.authorize_action is not None:
+                try:
+                    approval = self.authorize_action(tool, validated_args)
+                except Exception:
+                    approval = "SIRIUS could not prepare this action."
+                if approval is not None:
+                    return self._after_progress(approval, last_observation)
 
             # Safety tier enforcement
             if tool.safety_tier == SafetyTier.DESTRUCTIVE:
                 # Halt immediately on destructive tools and require human confirmation
                 if self.build_confirmation_fn is not None:
-                    return self.build_confirmation_fn(
-                        tool_name, validated_args, self.database_path
-                    )
+                    try:
+                        return self.build_confirmation_fn(tool_name, validated_args, self.database_path)
+                    except Exception:
+                        return self._after_progress("SIRIUS could not prepare confirmation.", last_observation)
                 return f"Destructive tool '{tool_name}' requires confirmation."
 
             # Repetition guard (Module 3.2): never re-execute an identical
@@ -221,9 +238,13 @@ class AgentLoop:
                 return prior_observation
 
             # Execute tool
-            observation = str(
-                tool.execute(validated_args, database_path=self.database_path)
-            )
+            try:
+                result = tool.execute(validated_args, database_path=self.database_path)
+            except Exception:
+                return self._after_progress("The tool could not complete the action.", last_observation)
+            if isinstance(result, ActionFailure):
+                return self._after_progress(str(result), last_observation)
+            observation = str(result)
             last_observation = observation
             executed_calls[call_key] = observation
             self.steps.append(
@@ -235,8 +256,16 @@ class AgentLoop:
                 )
             )
 
-            # State modifying actions complete their mutation
-            if tool.safety_tier == SafetyTier.STATE_MODIFYING:
+            # State-modifying tools complete their mutation. Tools that do
+            # not opt into chaining end the run with their observation;
+            # chaining tools (the desktop and automation actions) feed the
+            # observation back so the agent can compose bounded multi-action
+            # sequences under all the same limits (max steps, one action per
+            # step, repetition guard, observation budget, trace).
+            if (
+                tool.safety_tier == SafetyTier.STATE_MODIFYING
+                and not tool.chaining
+            ):
                 return observation
 
         # Reached max_steps limit
@@ -246,6 +275,10 @@ class AgentLoop:
             else "Maximum reasoning steps reached."
         )
 
+    @staticmethod
+    def _after_progress(message, observation):
+        return f"{observation}\n{message}" if observation else message
+
     def _compose_step_prompt(
         self, user_request: str, completed_steps: List[AgentStep]
     ) -> str:
@@ -254,25 +287,32 @@ class AgentLoop:
             return user_request
 
         lines = [f"Current request: {user_request}", "\nPrevious tool actions:"]
+        remaining = self.max_observation_chars
         for s in completed_steps:
+            observation = s.observation or ""
+            if self.disclose_observation is not None and not self.disclose_observation(s.tool_name):
+                observation = "[private result withheld]"
+            bounded = self._bounded_observation(observation, remaining)
+            remaining -= min(remaining, len(observation))
+            arguments = _format_trace_arguments(s.arguments)[:240]
             lines.append(
                 f"- Step {s.step_number}: Called {s.tool_name}"
-                f"({json.dumps(s.arguments, sort_keys=True)})\n"
-                f"  Observation: {self._bounded_observation(s.observation)}"
+                f"({arguments})\n"
+                f"  Observation: {bounded}"
             )
         lines.append(
             "\nBased on the observations above, decide the next tool action or provide your final response."
         )
         return "\n".join(lines)
 
-    def _bounded_observation(self, observation):
+    def _bounded_observation(self, observation, remaining):
         """Bound an observation's size before it is fed back to the AI."""
         if observation is None:
             return ""
         text = str(observation)
-        if len(text) <= self.max_observation_chars:
+        if len(text) <= remaining:
             return text
-        return text[: self.max_observation_chars] + OBSERVATION_TRUNCATION_MARKER
+        return text[:remaining] + OBSERVATION_TRUNCATION_MARKER
 
     def render_trace(self) -> str:
         """Render a deterministic, compact trace of this run's steps."""
@@ -303,7 +343,7 @@ def _format_trace_arguments(arguments):
     if not arguments:
         return ""
     return ", ".join(
-        f"{key}={json.dumps(value, sort_keys=True)}"
+        f"{key}={json.dumps(value if isinstance(value, (int, bool)) else '[redacted]')}"
         for key, value in sorted(arguments.items())
     )
 

@@ -4,7 +4,7 @@ Provides:
 - SafetyTier (READ_ONLY, STATE_MODIFYING, DESTRUCTIVE)
 - Tool specification containing metadata, argument schema, safety tier, and executor
 - ToolRegistry for dynamic registration, validation, and execution of tools
-- build_default_registry() pre-configured with all 15 standard SIRIUS tools
+- build_default_registry() pre-configured with all 27 standard SIRIUS tools
 """
 
 from enum import Enum
@@ -16,6 +16,18 @@ from app.core.tools import (
     TOOL_ARGUMENT_SPECS,
     TOOL_AUTOMATION_LAUNCH_APP,
     TOOL_AUTOMATION_OPEN_URL,
+    TOOL_DESKTOP_CAPTURE_SCREEN,
+    TOOL_DESKTOP_CLICK,
+    TOOL_DESKTOP_DOUBLE_CLICK,
+    TOOL_DESKTOP_FOCUS_WINDOW,
+    TOOL_DESKTOP_GET_ACTIVE_WINDOW,
+    TOOL_DESKTOP_HOTKEY,
+    TOOL_DESKTOP_LIST_WINDOWS,
+    TOOL_DESKTOP_MAXIMIZE_WINDOW,
+    TOOL_DESKTOP_MINIMIZE_WINDOW,
+    TOOL_DESKTOP_MOVE_MOUSE,
+    TOOL_DESKTOP_PRESS_KEY,
+    TOOL_DESKTOP_TYPE_TEXT,
     TOOL_MEMORY_DELETE,
     TOOL_MEMORY_LIST,
     TOOL_MEMORY_SAVE,
@@ -33,9 +45,14 @@ from app.core.tools import (
     validate_tool_request,
 )
 from app.tools.automation import service as automation_service
+from app.tools.desktop import service as desktop_service
 from app.tools.memory import service as memory_service
 from app.tools.reminders import service as reminder_service
 from app.tools.tasks import service as task_service
+
+
+class ActionFailure(str):
+    """A clean failure result that must stop dependent agent steps."""
 
 
 class SafetyTier(str, Enum):
@@ -44,6 +61,7 @@ class SafetyTier(str, Enum):
     READ_ONLY = "read_only"
     STATE_MODIFYING = "state_modifying"
     DESTRUCTIVE = "destructive"
+    SENSITIVE_CAPTURE = "sensitive_capture"
 
 
 class Tool:
@@ -56,12 +74,20 @@ class Tool:
         argument_spec: Dict[str, Any],
         safety_tier: SafetyTier,
         executor: Optional[Callable[[Dict[str, Any], Optional[str]], Any]] = None,
+        chaining: bool = False,
     ):
         self.name = name
         self.description = description
         self.argument_spec = argument_spec
         self.safety_tier = safety_tier
         self.executor = executor
+        # Module 3.4: a chaining state-modifying tool feeds its observation
+        # back and continues the bounded agent loop instead of ending the
+        # run, so the agent can compose multi-action desktop sequences.
+        # Every other boundary (max steps, one action per step, repetition
+        # guard, observation budget, trace) still applies to each step, and
+        # destructive tools always halt regardless of this flag.
+        self.chaining = chaining
 
     def validate(self, arguments: Dict[str, Any]) -> Dict[str, Any]:
         """Validate and normalize arguments for this tool."""
@@ -145,6 +171,8 @@ def _format_tasks(tasks):
             lines.append(f"    Description: {description}")
         if due_date:
             lines.append(f"    Due date   : {due_date}")
+        if task_service.is_overdue(due_date, status):
+            lines.append("    Overdue")
         lines.append(f"    Priority   : {priority}")
         lines.append(f"    Status     : {status}")
     lines.append("================================")
@@ -179,7 +207,7 @@ def _format_memories(memories):
 
 
 def build_default_registry() -> ToolRegistry:
-    """Construct a ToolRegistry containing all 15 standard SIRIUS tools."""
+    """Construct a ToolRegistry containing all 27 standard SIRIUS tools."""
     registry = ToolRegistry()
 
     # Tasks tools
@@ -412,7 +440,7 @@ def build_default_registry() -> ToolRegistry:
             return f"Link not opened. {error}"
         if opened:
             return f"Opening {url} in your default browser."
-        return f"Could not open {url} in your default browser."
+        return ActionFailure(f"Could not open {url} in your default browser.")
 
     registry.register(
         Tool(
@@ -421,6 +449,7 @@ def build_default_registry() -> ToolRegistry:
             argument_spec=TOOL_ARGUMENT_SPECS[TOOL_AUTOMATION_OPEN_URL],
             safety_tier=SafetyTier.STATE_MODIFYING,
             executor=_exec_open_url,
+            chaining=True,
         )
     )
 
@@ -433,7 +462,7 @@ def build_default_registry() -> ToolRegistry:
         display_name = SAFE_AUTOMATION_APPS.get(app, {}).get("display_name", app)
         if launched:
             return f"Launching {display_name}."
-        return f"Could not launch {display_name}."
+        return ActionFailure(f"Could not launch {display_name}.")
 
     registry.register(
         Tool(
@@ -445,6 +474,238 @@ def build_default_registry() -> ToolRegistry:
             argument_spec=TOOL_ARGUMENT_SPECS[TOOL_AUTOMATION_LAUNCH_APP],
             safety_tier=SafetyTier.STATE_MODIFYING,
             executor=_exec_launch_app,
+            chaining=True,
+        )
+    )
+
+    # Desktop tools (Module 3.4): controlled window, keyboard, mouse, and
+    # screenshot actions. The three read-only tools observe without side
+    # effects; the nine state-modifying tools chain, so the agent can
+    # compose bounded multi-step desktop sequences (for example launch a
+    # window, then type into it). Every request is validated by core.tools
+    # first and re-checked by the desktop service at the OS boundary. No
+    # destructive desktop action exists in Module 3.4.
+
+    def _exec_list_windows(args, database_path=None):
+        windows = desktop_service.list_windows()
+        if not windows:
+            return "No visible windows found."
+        lines = ["Available windows:"]
+        lines.extend(f"- {title}" for title in windows)
+        return "\n".join(lines)
+
+    registry.register(
+        Tool(
+            name=TOOL_DESKTOP_LIST_WINDOWS,
+            description="List the titles of currently visible desktop windows.",
+            argument_spec=TOOL_ARGUMENT_SPECS[TOOL_DESKTOP_LIST_WINDOWS],
+            safety_tier=SafetyTier.READ_ONLY,
+            executor=_exec_list_windows,
+        )
+    )
+
+    def _exec_get_active_window(args, database_path=None):
+        title = desktop_service.get_active_window()
+        if title is None:
+            return "No active window found."
+        return f"Active window: {title}."
+
+    registry.register(
+        Tool(
+            name=TOOL_DESKTOP_GET_ACTIVE_WINDOW,
+            description="Report the title of the currently active window.",
+            argument_spec=TOOL_ARGUMENT_SPECS[TOOL_DESKTOP_GET_ACTIVE_WINDOW],
+            safety_tier=SafetyTier.READ_ONLY,
+            executor=_exec_get_active_window,
+        )
+    )
+
+    def _exec_capture_screen(args, database_path=None):
+        path = desktop_service.capture_screen()
+        if path:
+            return f"Screenshot saved to {path}."
+        return ActionFailure("Could not capture the screen.")
+
+    registry.register(
+        Tool(
+            name=TOOL_DESKTOP_CAPTURE_SCREEN,
+            description="Capture the screen to a local image file and report its path.",
+            argument_spec=TOOL_ARGUMENT_SPECS[TOOL_DESKTOP_CAPTURE_SCREEN],
+            safety_tier=SafetyTier.SENSITIVE_CAPTURE,
+            executor=_exec_capture_screen,
+        )
+    )
+
+    def _window_action_executor(action, past_tense):
+        def executor(args, database_path=None):
+            target = args["window"]
+            try:
+                if action == "focus":
+                    status, title = desktop_service.focus_window(target)
+                elif action == "minimize":
+                    status, title = desktop_service.minimize_window(target)
+                else:
+                    status, title = desktop_service.maximize_window(target)
+            except ValueError as error:
+                return ActionFailure(f"Window action not performed. {error}")
+            if status == "ok":
+                return f"{past_tense} {title}."
+            if status == "not_found":
+                return ActionFailure(f"No window matching '{target}' was found.")
+            return ActionFailure(f"Could not {action} the requested window.")
+
+        return executor
+
+    registry.register(
+        Tool(
+            name=TOOL_DESKTOP_FOCUS_WINDOW,
+            description="Bring a window whose title matches the request to the foreground.",
+            argument_spec=TOOL_ARGUMENT_SPECS[TOOL_DESKTOP_FOCUS_WINDOW],
+            safety_tier=SafetyTier.STATE_MODIFYING,
+            executor=_window_action_executor("focus", "Focused"),
+            chaining=True,
+        )
+    )
+
+    registry.register(
+        Tool(
+            name=TOOL_DESKTOP_MINIMIZE_WINDOW,
+            description="Minimize a window whose title matches the request.",
+            argument_spec=TOOL_ARGUMENT_SPECS[TOOL_DESKTOP_MINIMIZE_WINDOW],
+            safety_tier=SafetyTier.STATE_MODIFYING,
+            executor=_window_action_executor("minimize", "Minimized"),
+            chaining=True,
+        )
+    )
+
+    registry.register(
+        Tool(
+            name=TOOL_DESKTOP_MAXIMIZE_WINDOW,
+            description="Maximize a window whose title matches the request.",
+            argument_spec=TOOL_ARGUMENT_SPECS[TOOL_DESKTOP_MAXIMIZE_WINDOW],
+            safety_tier=SafetyTier.STATE_MODIFYING,
+            executor=_window_action_executor("maximize", "Maximized"),
+            chaining=True,
+        )
+    )
+
+    def _exec_press_key(args, database_path=None):
+        key = args["key"]
+        try:
+            pressed = desktop_service.press_key(key)
+        except ValueError as error:
+            return ActionFailure(f"Key not pressed. {error}")
+        if pressed:
+            return f"Pressed {key}."
+        return ActionFailure(f"Could not press {key}.")
+
+    registry.register(
+        Tool(
+            name=TOOL_DESKTOP_PRESS_KEY,
+            description="Press one allowlisted keyboard key.",
+            argument_spec=TOOL_ARGUMENT_SPECS[TOOL_DESKTOP_PRESS_KEY],
+            safety_tier=SafetyTier.STATE_MODIFYING,
+            executor=_exec_press_key,
+            chaining=True,
+        )
+    )
+
+    def _exec_hotkey(args, database_path=None):
+        keys = args["keys"]
+        try:
+            pressed = desktop_service.hotkey(keys)
+        except ValueError as error:
+            return ActionFailure(f"Hotkey not pressed. {error}")
+        if pressed:
+            return f"Pressed {keys}."
+        return ActionFailure(f"Could not press {keys}.")
+
+    registry.register(
+        Tool(
+            name=TOOL_DESKTOP_HOTKEY,
+            description="Press a key combination such as ctrl+s.",
+            argument_spec=TOOL_ARGUMENT_SPECS[TOOL_DESKTOP_HOTKEY],
+            safety_tier=SafetyTier.STATE_MODIFYING,
+            executor=_exec_hotkey,
+            chaining=True,
+        )
+    )
+
+    def _exec_type_text(args, database_path=None):
+        try:
+            typed = desktop_service.type_text(args["text"])
+        except ValueError as error:
+            return ActionFailure(f"Text not typed. {error}")
+        if typed:
+            return "Typed the requested text."
+        return ActionFailure("Could not type the requested text.")
+
+    registry.register(
+        Tool(
+            name=TOOL_DESKTOP_TYPE_TEXT,
+            description="Type the requested text into the active window.",
+            argument_spec=TOOL_ARGUMENT_SPECS[TOOL_DESKTOP_TYPE_TEXT],
+            safety_tier=SafetyTier.STATE_MODIFYING,
+            executor=_exec_type_text,
+            chaining=True,
+        )
+    )
+
+    def _exec_move_mouse(args, database_path=None):
+        x, y = args["x"], args["y"]
+        try:
+            moved = desktop_service.move_mouse(x, y)
+        except ValueError as error:
+            return ActionFailure(f"Mouse action not performed. {error}")
+        if moved:
+            return f"Moved the mouse to {x}, {y}."
+        return ActionFailure(f"Could not move the mouse to {x}, {y}.")
+
+    registry.register(
+        Tool(
+            name=TOOL_DESKTOP_MOVE_MOUSE,
+            description="Move the mouse to whole-number screen coordinates.",
+            argument_spec=TOOL_ARGUMENT_SPECS[TOOL_DESKTOP_MOVE_MOUSE],
+            safety_tier=SafetyTier.STATE_MODIFYING,
+            executor=_exec_move_mouse,
+            chaining=True,
+        )
+    )
+
+    def _mouse_click_executor(click_fn, past_tense, base_verb):
+        def executor(args, database_path=None):
+            x, y = args["x"], args["y"]
+            try:
+                clicked = click_fn(x, y)
+            except ValueError as error:
+                return ActionFailure(f"Mouse action not performed. {error}")
+            if clicked:
+                return f"{past_tense} at {x}, {y}."
+            return ActionFailure(f"Could not {base_verb} at {x}, {y}.")
+
+        return executor
+
+    registry.register(
+        Tool(
+            name=TOOL_DESKTOP_CLICK,
+            description="Click once at whole-number screen coordinates.",
+            argument_spec=TOOL_ARGUMENT_SPECS[TOOL_DESKTOP_CLICK],
+            safety_tier=SafetyTier.STATE_MODIFYING,
+            executor=_mouse_click_executor(desktop_service.click, "Clicked", "click"),
+            chaining=True,
+        )
+    )
+
+    registry.register(
+        Tool(
+            name=TOOL_DESKTOP_DOUBLE_CLICK,
+            description="Double-click at whole-number screen coordinates.",
+            argument_spec=TOOL_ARGUMENT_SPECS[TOOL_DESKTOP_DOUBLE_CLICK],
+            safety_tier=SafetyTier.STATE_MODIFYING,
+            executor=_mouse_click_executor(
+                desktop_service.double_click, "Double-clicked", "double-click"
+            ),
+            chaining=True,
         )
     )
 

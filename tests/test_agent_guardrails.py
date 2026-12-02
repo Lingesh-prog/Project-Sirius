@@ -166,7 +166,7 @@ class AgentTraceTests(unittest.TestCase):
 
         lines = loop.render_trace().splitlines()
         self.assertEqual(lines[0], AGENT_TRACE_HEADER)
-        self.assertEqual(lines[1], '[1] tasks.add(title="Buy milk")')
+        self.assertEqual(lines[1], '[1] tasks.add(title="[redacted]")')
         self.assertEqual(lines[-1], AGENT_TRACE_FOOTER)
 
     def test_trace_marks_skipped_repeats(self):
@@ -208,7 +208,7 @@ class AgentTraceTests(unittest.TestCase):
         loop.run(make_context("Add a task"))
 
         self.assertIn(
-            '[1] tasks.add(priority="High", title="Buy milk")',
+            '[1] tasks.add(priority="[redacted]", title="[redacted]")',
             loop.render_trace(),
         )
 
@@ -294,7 +294,7 @@ class AssistantTraceIntegrationTests(unittest.TestCase):
             agent_trace=trace,
         )
 
-        self.assertIn("confirm delete task 1", response)
+        self.assertIn("interactive session with text confirmation", response)
         self.assertEqual(trace, [])
         self.assertEqual(len(service.get_tasks(database_path=self.database_path)), 1)
 

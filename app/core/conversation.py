@@ -8,8 +8,12 @@ never bypasses tool validation or confirmation.
 
 from collections import deque
 
+from app.core.authorization import ActionSession
+
 
 DEFAULT_MAX_MESSAGES = 12
+MAX_TRANSCRIPT_CHARS = 4000
+MAX_MESSAGE_CHARS = 1000
 
 ROLE_USER = "user"
 ROLE_ASSISTANT = "assistant"
@@ -27,6 +31,7 @@ class ConversationContext:
             raise ValueError("max_messages must be at least 1.")
 
         self._messages = deque(maxlen=max_messages)
+        self.actions = ActionSession()
 
     def __len__(self):
         return len(self._messages)
@@ -48,9 +53,15 @@ class ConversationContext:
         if not self._messages:
             return None
 
-        return "\n".join(
-            f"{ROLE_LABELS[role]}: {text}" for role, text in self._messages
-        )
+        lines = []
+        remaining = MAX_TRANSCRIPT_CHARS
+        for role, text in reversed(self._messages):
+            line = f"{ROLE_LABELS[role]}: {text}"
+            if len(line) + 1 > remaining:
+                break
+            lines.append(line)
+            remaining -= len(line) + 1
+        return "\n".join(reversed(lines))
 
     def clear(self):
         """Forget every message (e.g. when the user starts a new topic)."""
@@ -60,4 +71,4 @@ class ConversationContext:
         if not isinstance(text, str) or not text.strip():
             raise ValueError("Message text cannot be empty.")
 
-        self._messages.append((role, text.strip()))
+        self._messages.append((role, text.strip()[:MAX_MESSAGE_CHARS]))

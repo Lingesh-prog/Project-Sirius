@@ -230,7 +230,7 @@ class ToolSafetyTests(unittest.TestCase):
             {TOOL_TASKS_DELETE, TOOL_REMINDERS_DELETE, TOOL_MEMORY_DELETE},
         )
 
-    def test_catalog_lists_all_fifteen_tools(self):
+    def test_catalog_lists_all_twenty_seven_tools(self):
         catalog = build_tool_catalog()
 
         for tool in (
@@ -249,6 +249,18 @@ class ToolSafetyTests(unittest.TestCase):
             "memory.delete",
             "automation.open_url",
             "automation.launch_app",
+            "desktop.list_windows",
+            "desktop.get_active_window",
+            "desktop.focus_window",
+            "desktop.minimize_window",
+            "desktop.maximize_window",
+            "desktop.press_key",
+            "desktop.hotkey",
+            "desktop.type_text",
+            "desktop.move_mouse",
+            "desktop.click",
+            "desktop.double_click",
+            "desktop.capture_screen",
         ):
             with self.subTest(tool=tool):
                 self.assertIn(tool, catalog)

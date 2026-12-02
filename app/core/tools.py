@@ -7,7 +7,10 @@ user confirmation prompt instead.
 
 Automation tools (automation.open_url, automation.launch_app) are validated
 here as well: only well-formed http/https URLs and identifiers from the fixed
-application allowlist can ever pass this layer (Module 3.3).
+application allowlist can ever pass this layer (Module 3.3). Desktop tools
+(desktop.*) are validated here too: window targets are bounded strings, keys
+and hotkeys come from a fixed key-name allowlist, typed text is bounded, and
+mouse coordinates are whole numbers (Module 3.4).
 """
 
 from datetime import datetime
@@ -31,6 +34,18 @@ TOOL_MEMORY_SEARCH = "memory.search"
 TOOL_MEMORY_DELETE = "memory.delete"
 TOOL_AUTOMATION_OPEN_URL = "automation.open_url"
 TOOL_AUTOMATION_LAUNCH_APP = "automation.launch_app"
+TOOL_DESKTOP_LIST_WINDOWS = "desktop.list_windows"
+TOOL_DESKTOP_GET_ACTIVE_WINDOW = "desktop.get_active_window"
+TOOL_DESKTOP_FOCUS_WINDOW = "desktop.focus_window"
+TOOL_DESKTOP_MINIMIZE_WINDOW = "desktop.minimize_window"
+TOOL_DESKTOP_MAXIMIZE_WINDOW = "desktop.maximize_window"
+TOOL_DESKTOP_PRESS_KEY = "desktop.press_key"
+TOOL_DESKTOP_HOTKEY = "desktop.hotkey"
+TOOL_DESKTOP_TYPE_TEXT = "desktop.type_text"
+TOOL_DESKTOP_MOVE_MOUSE = "desktop.move_mouse"
+TOOL_DESKTOP_CLICK = "desktop.click"
+TOOL_DESKTOP_DOUBLE_CLICK = "desktop.double_click"
+TOOL_DESKTOP_CAPTURE_SCREEN = "desktop.capture_screen"
 
 # Tools that permanently remove data. Requests for these from the AI path are
 # never executed directly; the user must confirm with an explicit command.
@@ -48,6 +63,11 @@ DATETIME_ARGUMENT = "datetime"
 DATE_TEXT_ARGUMENT = "date_text"
 URL_ARGUMENT = "url"
 APP_ARGUMENT = "app"
+WINDOW_ARGUMENT = "window"
+KEY_ARGUMENT = "key"
+HOTKEY_ARGUMENT = "hotkey"
+TEXT_INPUT_ARGUMENT = "text_input"
+INTEGER_ARGUMENT = "integer"
 
 TOOL_ARGUMENT_SPECS = {
     TOOL_TASKS_ADD: {
@@ -82,6 +102,27 @@ TOOL_ARGUMENT_SPECS = {
     TOOL_MEMORY_DELETE: {"memory_id": (True, ID_ARGUMENT)},
     TOOL_AUTOMATION_OPEN_URL: {"url": (True, URL_ARGUMENT)},
     TOOL_AUTOMATION_LAUNCH_APP: {"app": (True, APP_ARGUMENT)},
+    TOOL_DESKTOP_LIST_WINDOWS: {},
+    TOOL_DESKTOP_GET_ACTIVE_WINDOW: {},
+    TOOL_DESKTOP_CAPTURE_SCREEN: {},
+    TOOL_DESKTOP_FOCUS_WINDOW: {"window": (True, WINDOW_ARGUMENT)},
+    TOOL_DESKTOP_MINIMIZE_WINDOW: {"window": (True, WINDOW_ARGUMENT)},
+    TOOL_DESKTOP_MAXIMIZE_WINDOW: {"window": (True, WINDOW_ARGUMENT)},
+    TOOL_DESKTOP_PRESS_KEY: {"key": (True, KEY_ARGUMENT)},
+    TOOL_DESKTOP_HOTKEY: {"keys": (True, HOTKEY_ARGUMENT)},
+    TOOL_DESKTOP_TYPE_TEXT: {"text": (True, TEXT_INPUT_ARGUMENT)},
+    TOOL_DESKTOP_MOVE_MOUSE: {
+        "x": (True, INTEGER_ARGUMENT),
+        "y": (True, INTEGER_ARGUMENT),
+    },
+    TOOL_DESKTOP_CLICK: {
+        "x": (True, INTEGER_ARGUMENT),
+        "y": (True, INTEGER_ARGUMENT),
+    },
+    TOOL_DESKTOP_DOUBLE_CLICK: {
+        "x": (True, INTEGER_ARGUMENT),
+        "y": (True, INTEGER_ARGUMENT),
+    },
 }
 
 VALID_PRIORITIES = ("low", "medium", "high")
@@ -99,6 +140,27 @@ SAFE_AUTOMATION_APPS = {
 # (file, javascript, data, custom protocol handlers, ...) is rejected before
 # any OS call happens.
 ALLOWED_URL_SCHEMES = ("http", "https")
+
+# Module 3.4 controlled desktop interaction. Keyboard input is restricted to
+# this fixed key-name allowlist (the desktop service maps names to virtual
+# keys and re-checks membership at the OS boundary). A hotkey combines
+# exactly one non-modifier key with one or two modifiers. Typed text and
+# window targets are strictly bounded so a single action can never flood the
+# OS or the agent context. Mouse coordinates must be whole numbers; the
+# desktop service re-checks screen bounds at the OS boundary.
+_ALLOWED_DESKTOP_KEY_NAMES = (
+    "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+    "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+    "enter", "tab", "esc", "space", "backspace", "delete", "insert",
+    "home", "end", "pageup", "pagedown", "up", "down", "left", "right",
+    "ctrl", "alt", "shift", "win", "printscreen",
+)
+ALLOWED_DESKTOP_KEYS = frozenset(_ALLOWED_DESKTOP_KEY_NAMES)
+DESKTOP_MODIFIER_KEYS = frozenset({"ctrl", "alt", "shift", "win"})
+MAX_TYPE_TEXT_CHARS = 500
+MAX_WINDOW_TARGET_CHARS = 200
 
 
 class ToolValidationError(ValueError):
@@ -164,6 +226,14 @@ def validate_tool_request(tool, arguments):
     normalized = {}
     for name, (required, kind) in spec.items():
         value = arguments.get(name)
+        if tool == TOOL_TASKS_UPDATE and name == "due_date" and name in arguments:
+            from app.tools.tasks.service import normalize_deadline
+
+            try:
+                normalized[name] = normalize_deadline(value)
+            except ValueError as error:
+                raise ToolValidationError(str(error)) from error
+            continue
         if value is None or (isinstance(value, str) and not value.strip()):
             if required:
                 raise ToolValidationError(
@@ -184,20 +254,27 @@ def validate_tool_request(tool, arguments):
     return normalized
 
 
-def build_tool_catalog():
+def build_tool_catalog(available_names=None):
     """Return a short catalog of the allowed tools for the AI system prompt."""
     hints = {
         TEXT_ARGUMENT: "<text>",
         ID_ARGUMENT: "<id>",
         PRIORITY_ARGUMENT: "Low|Medium|High",
         DATETIME_ARGUMENT: "<YYYY-MM-DDTHH:MM>",
-        DATE_TEXT_ARGUMENT: "<YYYY-MM-DD or text>",
+        DATE_TEXT_ARGUMENT: "<YYYY-MM-DD or null>",
         URL_ARGUMENT: "<http or https URL>",
         APP_ARGUMENT: "<allowlisted app>",
+        WINDOW_ARGUMENT: "<window title>",
+        KEY_ARGUMENT: "<key name>",
+        HOTKEY_ARGUMENT: "<key+key>",
+        TEXT_INPUT_ARGUMENT: "<text to type>",
+        INTEGER_ARGUMENT: "<whole number>",
     }
 
     lines = []
     for tool, spec in TOOL_ARGUMENT_SPECS.items():
+        if available_names is not None and tool not in available_names:
+            continue
         if not spec:
             lines.append(f"- {tool}()")
             continue
@@ -220,9 +297,9 @@ def _coerce_argument(tool, name, kind, value):
             raise ToolValidationError(
                 f"Argument '{name}' of '{tool}' must be a whole number."
             )
-        if isinstance(value, int):
+        if isinstance(value, int) and 0 < value <= 2**63 - 1:
             return value
-        if isinstance(value, str) and value.strip().isdigit():
+        if isinstance(value, str) and value.strip().isascii() and value.strip().isdecimal() and len(value.strip()) <= 18:
             return int(value.strip())
         raise ToolValidationError(
             f"Argument '{name}' of '{tool}' must be a whole number."
@@ -275,6 +352,104 @@ def _coerce_argument(tool, name, kind, value):
             )
         return identifier
 
+    if kind == WINDOW_ARGUMENT:
+        if isinstance(value, bool) or not isinstance(value, str):
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must be a window title."
+            )
+        cleaned = value.strip()
+        if not cleaned:
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must not be empty."
+            )
+        if len(cleaned) > MAX_WINDOW_TARGET_CHARS:
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must be at most "
+                f"{MAX_WINDOW_TARGET_CHARS} characters."
+            )
+        return cleaned
+
+    if kind == KEY_ARGUMENT:
+        if isinstance(value, bool) or not isinstance(value, str):
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must be a key name."
+            )
+        key_name = value.strip().lower()
+        if key_name not in ALLOWED_DESKTOP_KEYS:
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must be one of the allowed "
+                f"key names: {', '.join(sorted(ALLOWED_DESKTOP_KEYS))}."
+            )
+        return key_name
+
+    if kind == HOTKEY_ARGUMENT:
+        if isinstance(value, bool) or not isinstance(value, str):
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must be a key combination "
+                "like ctrl+s."
+            )
+        parts = [part.strip().lower() for part in value.split("+")]
+        if any(not part for part in parts) or len(set(parts)) != len(parts):
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must be a key combination "
+                "like ctrl+s."
+            )
+        if not 2 <= len(parts) <= 3:
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must combine exactly one key "
+                "with one or two modifier keys, like ctrl+s."
+            )
+        modifiers = [part for part in parts if part in DESKTOP_MODIFIER_KEYS]
+        plain = [part for part in parts if part not in DESKTOP_MODIFIER_KEYS]
+        if len(plain) != 1 or len(modifiers) != len(parts) - 1:
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must combine exactly one key "
+                "with one or two modifier keys, like ctrl+s."
+            )
+        if any(part not in ALLOWED_DESKTOP_KEYS for part in parts):
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' may only use allowed key "
+                f"names: {', '.join(sorted(ALLOWED_DESKTOP_KEYS))}."
+            )
+        return "+".join(parts)
+
+    if kind == TEXT_INPUT_ARGUMENT:
+        if isinstance(value, bool) or not isinstance(value, str):
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must be text."
+            )
+        cleaned = value.strip()
+        if not cleaned:
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must not be empty."
+            )
+        if len(cleaned) > MAX_TYPE_TEXT_CHARS:
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must be at most "
+                f"{MAX_TYPE_TEXT_CHARS} characters."
+            )
+        return cleaned
+
+    if kind == INTEGER_ARGUMENT:
+        if isinstance(value, bool):
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must be a whole number."
+            )
+        if isinstance(value, int):
+            number = value
+        elif isinstance(value, str) and value.strip().isdigit():
+            number = int(value.strip())
+        else:
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must be a whole number."
+            )
+        if number < 0:
+            raise ToolValidationError(
+                f"Argument '{name}' of '{tool}' must be a whole number of "
+                "at least 0."
+            )
+        return number
+
     raise ToolValidationError(f"Argument '{name}' of '{tool}' has an unknown type.")
 
 
@@ -282,12 +457,14 @@ def _coerce_url(tool, name, url):
     """Accept only well-formed absolute http(s) URLs; reject everything else."""
     if not url:
         raise ToolValidationError(f"Argument '{name}' of '{tool}' must not be empty.")
-    if any(character.isspace() for character in url):
+    if any(character.isspace() or ord(character) < 32 for character in url) or chr(92) in url:
         raise ToolValidationError(
             f"Argument '{name}' of '{tool}' must be a URL without whitespace."
         )
     try:
         parts = urlsplit(url)
+        if parts.port is not None and parts.port == 0:
+            raise ValueError("Invalid destination port.")
     except ValueError as error:
         raise ToolValidationError(
             f"Argument '{name}' of '{tool}' must be a well-formed URL."
@@ -298,7 +475,7 @@ def _coerce_url(tool, name, url):
             f"Argument '{name}' of '{tool}' must be an {allowed} URL; "
             "other URL schemes are not allowed."
         )
-    if not parts.netloc:
+    if not parts.hostname or parts.username is not None or parts.password is not None:
         raise ToolValidationError(
             f"Argument '{name}' of '{tool}' must be an absolute URL that "
             "includes a host."
