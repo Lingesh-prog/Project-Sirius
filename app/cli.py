@@ -4,6 +4,8 @@ from app.ai import AIConfigurationError, create_ai_client
 from app.core.assistant import format_tasks, handle_command
 from app.core.conversation import ConversationContext
 from app.tools.tasks.service import add_task, complete_task, get_tasks
+from app.voice.interfaces import VoiceError
+from app.voice.service import VoiceSession, VoiceState
 
 
 def _create_optional_ai_client():
@@ -106,33 +108,81 @@ def run():
 
     conversation = ConversationContext()
 
-    while True:
-        show_menu()
+    try:
+        voice = VoiceSession.from_environment(ai_client=ai_client, conversation=conversation)
+        voice_error = None
+    except VoiceError as error:
+        voice = None
+        voice_error = str(error)
 
-        choice = input("Choose an option or enter a task command: ").strip()
+    try:
+        while True:
+            show_menu()
 
-        if not choice or (choice.isdecimal() and choice not in {"1", "2", "3", "4", "5"}):
-            print("Choose a menu option or enter a command.")
-        elif choice == "1":
-            create_task()
-        elif choice == "2":
-            display_tasks()
-        elif choice == "3":
-            complete_existing_task()
-        elif choice == "4":
-            delete_existing_task(conversation)
-        elif choice == "5":
-            print("\nSirius shutting down...")
-            print("Goodbye.")
-            break
-        else:
-            agent_trace = []
-            response = handle_command(
-                choice,
-                ai_client=ai_client,
-                conversation=conversation,
-                agent_trace=agent_trace,
-            )
-            for trace_block in agent_trace:
-                print(f"\n{trace_block}")
-            print(f"\n{response}")
+            choice = input("Choose an option or enter a task command: ").strip()
+
+            if choice.lower() == "voice" or choice.lower().startswith("voice "):
+                _voice_command(choice, voice, voice_error)
+            elif not choice or (choice.isdecimal() and choice not in {"1", "2", "3", "4", "5"}):
+                print("Choose a menu option or enter a command.")
+            elif choice == "1":
+                create_task()
+            elif choice == "2":
+                display_tasks()
+            elif choice == "3":
+                complete_existing_task()
+            elif choice == "4":
+                delete_existing_task(conversation)
+            elif choice == "5":
+                print("\nSirius shutting down...")
+                print("Goodbye.")
+                break
+            else:
+                agent_trace = []
+                response = handle_command(
+                    choice,
+                    ai_client=ai_client,
+                    conversation=conversation,
+                    agent_trace=agent_trace,
+                )
+                for trace_block in agent_trace:
+                    print(f"\n{trace_block}")
+                print(f"\n{response}")
+
+    finally:
+        if voice is not None:
+            voice.shutdown()
+
+
+
+def _voice_command(choice, voice, voice_error):
+    option = choice.lower().split()[1:]
+    if voice is None:
+        print(voice_error)
+    elif option == ["start"]:
+        def show_state(state):
+            if state in {VoiceState.LISTENING, VoiceState.PROCESSING, VoiceState.SPEAKING}:
+                print(f"Voice {state.value}...", flush=True)
+
+        result = voice.run_turn(on_state=show_state)
+        print(result.text)
+        if result.feedback:
+            print(result.feedback)
+    elif option == ["status"]:
+        print(voice.status())
+    elif option == ["on"]:
+        voice.enabled = True
+        print("Manual voice input is on. Type voice start to begin recording.")
+    elif option in (["off"], ["stop"]):
+        voice.stop_turn()
+        if option == ["off"]:
+            voice.enabled = False
+        print("Voice interaction stopped. You can type a command.")
+    elif option == ["speak", "on"]:
+        voice.speech_enabled = True
+        print("Spoken voice responses are on.")
+    elif option == ["speak", "off"]:
+        voice.speech_enabled = False
+        print("Spoken voice responses are off.")
+    else:
+        print("Voice commands: voice status, voice on, voice start, voice stop, voice off, voice speak on/off.")

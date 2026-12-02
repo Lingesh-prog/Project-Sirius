@@ -17,7 +17,7 @@ Never commit secrets, private database records, captures, or audio.
   budget, fixed browser/app operations, and controlled Windows desktop.
   The historical 3.3 checkpoint `9d633a9` reproduced 384 tests. The Module 3
   stabilization checkpoint is identifiable by its commit subject. The offline
-  suite passed 462 tests with fake providers and backends. Native OS acceptance is pending.
+  suite passed 462 tests at the Module 3 software checkpoint. Native OS acceptance is pending.
 
 ## Application boundaries
 
@@ -64,3 +64,27 @@ See the README for environment configuration. Gemini uses
 Use a temporary database and fake providers and backends for every automated
 test. Use the project venv on Windows and avoid bytecode writes if working
 inside a restricted read-only test sandbox.
+
+
+## Module 4 voice interaction
+
+`app/voice` contains protocols, validated configuration, provider adapters and
+a single-turn session coordinator. PortAudio capture stores PCM in memory.
+Vosk recognition uses an explicitly configured model in a disposable worker
+process with timeout and cancellation. SAPI is optional, uses an installed
+Windows voice and releases its COM context after playback.
+
+Manual recording, processing and speaking run serially. The CLI reports
+each phase and shares its `ConversationContext` with the voice channel. A
+transcription enters `handle_command` with `trusted_text=False`. Only trusted
+text can redeem approval tokens or change desktop and disclosure settings.
+Generic acknowledgments avoid speaking private results by default. Optional
+provider dependencies are separate. Opting into voice-to-Gemini also enables
+recording voice turns in AI conversation history. No wake word, ongoing recording,
+audio files or automatic downloads.
+
+The combined offline regression suite passed 478 tests. See the README for
+commands, privacy controls and settings. Native desktop,
+microphone, speaker and model acceptance remain separate from the automated
+software checks. The next milestone is an isolated hardware acceptance run
+with synthetic data, then agreement on the next capability.

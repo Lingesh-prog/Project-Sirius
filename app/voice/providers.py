@@ -1,0 +1,202 @@
+"""Local PortAudio input, Vosk recognition and Windows SAPI playback."""
+
+import importlib.util
+import json
+import multiprocessing
+import sys
+import time
+from array import array
+from threading import Event
+
+from app.voice.interfaces import VoiceCancelled, VoiceError
+
+SAMPLE_RATE = 16000
+
+
+def _check_cancel(cancel):
+    if cancel.is_set():
+        raise VoiceCancelled("Voice interaction cancelled.")
+
+
+class SoundDeviceInput:
+    def status(self):
+        if importlib.util.find_spec("sounddevice") is None:
+            return "install sounddevice"
+        try:
+            import sounddevice
+            sounddevice.query_devices(kind="input")
+        except Exception:
+            return "no usable microphone"
+        return "available"
+
+    def record(self, seconds, cancel):
+        _check_cancel(cancel)
+        if self.status() != "available":
+            raise VoiceError("No microphone is available. Check voice status.")
+        import sounddevice
+
+        size = int(seconds * SAMPLE_RATE) * 2
+        pcm = bytearray()
+        finished = Event()
+        failed = Event()
+
+        def receive(data, frames, timing, status):
+            if status:
+                failed.set()
+                finished.set()
+                raise sounddevice.CallbackStop
+            if cancel.is_set():
+                raise sounddevice.CallbackStop
+            pcm.extend(bytes(data)[:size - len(pcm)])
+            if len(pcm) == size:
+                finished.set()
+                raise sounddevice.CallbackStop
+
+        try:
+            with sounddevice.RawInputStream(
+                samplerate=SAMPLE_RATE, channels=1, dtype="int16",
+                blocksize=800, callback=receive,
+            ):
+                deadline = time.monotonic() + seconds + 2
+                while not finished.wait(0.05):
+                    _check_cancel(cancel)
+                    if time.monotonic() >= deadline:
+                        raise VoiceError("Microphone recording timed out.")
+        except VoiceError:
+            raise
+        except Exception as error:
+            raise VoiceError("Microphone recording failed.") from error
+        _check_cancel(cancel)
+        if failed.is_set():
+            raise VoiceError("Microphone recording was interrupted.")
+        return bytes(pcm)
+
+
+class VoskSpeechToText:
+    def __init__(self, model):
+        self._model = model
+
+    def status(self):
+        if importlib.util.find_spec("vosk") is None:
+            return "install vosk"
+        if self._model is None or not self._model.is_dir():
+            return "set SIRIUS_STT_MODEL_PATH to an installed model directory"
+        return "available"
+
+    def transcribe(self, pcm, timeout, cancel):
+        _check_cancel(cancel)
+        if self.status() != "available":
+            raise VoiceError("Local recognition is unavailable. Check voice status.")
+        samples = array("h", pcm)
+        if not samples or max(map(abs, samples)) < 200:
+            return ""
+        context = multiprocessing.get_context("spawn")
+        receiver, sender = context.Pipe(duplex=False)
+        worker = context.Process(
+            target=_recognize, args=(sender, str(self._model), pcm), daemon=True
+        )
+        started = False
+        try:
+            worker.start()
+            started = True
+            sender.close()
+            deadline = time.monotonic() + timeout
+            while True:
+                _check_cancel(cancel)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise VoiceError("Speech recognition timed out.")
+                if receiver.poll(min(remaining, 0.05)):
+                    try:
+                        text = receiver.recv()
+                    except EOFError:
+                        text = None
+                    if isinstance(text, str):
+                        return text
+                    raise VoiceError("Local recognition failed. Check the Vosk model.")
+        finally:
+            receiver.close()
+            sender.close()
+            if started:
+                worker.join(0.1)
+                if worker.is_alive():
+                    worker.terminate()
+                    worker.join(1)
+                if worker.is_alive():
+                    worker.kill()
+                    worker.join(1)
+                if not worker.is_alive():
+                    worker.close()
+
+
+def _recognize(sender, model, pcm):
+    try:
+        from vosk import KaldiRecognizer, Model, SetLogLevel
+
+        SetLogLevel(-1)
+        recognizer = KaldiRecognizer(Model(model_path=model), SAMPLE_RATE)
+        parts = []
+        for offset in range(0, len(pcm), 8000):
+            if recognizer.AcceptWaveform(pcm[offset:offset + 8000]):
+                parts.append(json.loads(recognizer.Result()).get("text", ""))
+        parts.append(json.loads(recognizer.FinalResult()).get("text", ""))
+        sender.send(" ".join(part for part in parts if part))
+    except Exception:
+        sender.send(None)
+    finally:
+        sender.close()
+
+
+class SapiTextToSpeech:
+    def __init__(self, config):
+        self._config = config
+
+    def status(self):
+        if sys.platform != "win32":
+            return "Windows SAPI is unavailable on this platform"
+        if importlib.util.find_spec("win32com") is None or importlib.util.find_spec("pythoncom") is None:
+            return "install pywin32"
+        return "available"
+
+    def speak(self, text, timeout, cancel):
+        _check_cancel(cancel)
+        if self.status() != "available":
+            raise VoiceError("Windows speech is unavailable. Check voice status.")
+        import pythoncom
+        from win32com.client import Dispatch
+
+        pythoncom.CoInitialize()
+        speaker = None
+        speaking = False
+        try:
+            speaker = Dispatch("SAPI.SpVoice")
+            speaker.Rate = self._config.rate
+            speaker.Volume = self._config.volume
+            if self._config.voice_name:
+                for candidate in speaker.GetVoices():
+                    if candidate.GetDescription().casefold() == self._config.voice_name.casefold():
+                        speaker.Voice = candidate
+                        break
+                else:
+                    raise VoiceError("The configured Windows voice was not found.")
+            speaker.Speak(text, 1 | 16)
+            speaking = True
+            deadline = time.monotonic() + timeout
+            while not speaker.WaitUntilDone(50):
+                _check_cancel(cancel)
+                if time.monotonic() >= deadline:
+                    raise VoiceError("Speech playback timed out.")
+            speaking = False
+        except VoiceError:
+            raise
+        except Exception as error:
+            raise VoiceError("Windows speech playback failed.") from error
+        finally:
+            try:
+                if speaking:
+                    speaker.Speak("", 1 | 2 | 16)
+            except Exception:
+                pass
+            finally:
+                speaker = None
+                pythoncom.CoUninitialize()

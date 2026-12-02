@@ -86,7 +86,7 @@ def format_memories(memories):
 
 def handle_command(
     command, database_path=None, ai_client=None, conversation=None, agent_trace=None,
-    *, actions=None, trusted_text=True,
+    *, actions=None, trusted_text=True, record_context=True,
 ):
     """Execute a command through the shared session and authorization boundary."""
     if not isinstance(command, str) or not command.strip():
@@ -103,7 +103,7 @@ def handle_command(
         intent = route_command(command)
         handled = _deterministic(intent, command, database_path, actions)
         if handled is not None:
-            if conversation is not None and intent.name in (ADD_TASK, ADD_REMINDER, COMPLETE_TASK, COMPLETE_REMINDER):
+            if record_context and conversation is not None and intent.name in (ADD_TASK, ADD_REMINDER, COMPLETE_TASK, COMPLETE_REMINDER):
                 conversation.add_user_message(command)
                 conversation.add_assistant_message(handled)
             return handled
@@ -112,7 +112,7 @@ def handle_command(
         response, private = _handle_ai_request(
             command, ai_client, database_path, conversation, agent_trace, actions
         )
-        if conversation is not None and not private:
+        if record_context and conversation is not None and not private:
             conversation.add_user_message(command)
             conversation.add_assistant_message(response)
         return response

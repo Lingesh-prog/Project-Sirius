@@ -1,0 +1,4 @@
+# Optional Windows x64 voice providers. Offline tasks/tests do not require these.
+sounddevice>=0.5,<1
+vosk==0.3.45
+pywin32>=308,<313; sys_platform == "win32"

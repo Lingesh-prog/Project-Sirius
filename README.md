@@ -73,6 +73,8 @@ The terminal trace redacts string arguments. Use synthetic data for demos.
 ```mermaid
 flowchart TD
     CLI[Terminal] --> CMD[Shared command boundary]
+    VOICE[Manual local voice] --> CMD
+    CMD --> TTS[Optional Windows speech]
     CMD --> INT[Deterministic intents]
     CMD --> AG[Bounded agent] --> AI[Optional Gemini adapter]
     AG --> GRANT[Validation and session approval]
@@ -93,3 +95,71 @@ Run the offline suite with
 Tests use temporary databases and fake providers and OS boundaries. See
 [SIRIUS_CONTEXT.md](SIRIUS_CONTEXT.md) for development conventions and remaining
 work.
+
+
+## Optional local voice
+
+Install the optional providers in the Windows x64 venv:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-voice.txt
+$env:SIRIUS_STT_MODEL_PATH = 'C:\path\to\an\unpacked-vosk-model'
+.\.venv\Scripts\python.exe run.py
+```
+
+Download and unpack a language model manually from the
+[Vosk model library](https://alphacephei.com/vosk/models). The application
+never downloads one. PortAudio captures mono 16 kHz PCM, Vosk recognizes it
+offline, and Windows SAPI can speak using installed voices through pywin32.
+Python 3 Windows x64 Vosk and CPython 3.13 Windows x64 pywin32 wheels are
+published. Live model, microphone and speaker acceptance remains pending.
+
+At the SIRIUS prompt, type:
+
+```text
+voice status
+voice on
+voice start
+voice speak on
+voice stop
+voice off
+```
+
+`voice start` visibly records one turn, then closes the input stream before
+recognition and playback. Use Ctrl+C during recording, recognition or playback
+to cancel and return to text. A timeout or missing dependency leaves text
+available. Recordings remain in memory and are not uploaded or saved.
+Recognized commands run through the shared command and confirmation boundary.
+For example, try ?add task outline the slides? or ?list reminders.? Raw
+transcriptions are not logged. Typed confirmation remains mandatory for
+sensitive actions.
+
+Speech defaults to off. When enabled, it speaks generic acknowledgments
+without private result text. Voice-to-Gemini routing is opt-in even if Gemini
+is configured. With it off, transcriptions are also excluded from the AI
+session transcript. Enabling it can send transcribed requests and eligible context
+to Gemini. Voice audio never goes to Gemini.
+
+| Variable | Default and accepted values |
+|---|---|
+| `SIRIUS_VOICE_ENABLED` | false. Enable the manual input channel at startup. |
+| `SIRIUS_STT_PROVIDER` | vosk |
+| `SIRIUS_STT_MODEL_PATH` | Unpacked local model directory. |
+| `SIRIUS_TTS_PROVIDER` | sapi or none |
+| `SIRIUS_VOICE_DURATION` | 5 seconds, range 1?30. |
+| `SIRIUS_VOICE_TIMEOUT` | 15 seconds, range 1?90 for each recognition or playback operation. |
+| `SIRIUS_VOICE_RATE` | 0, range ?10 to 10. |
+| `SIRIUS_VOICE_VOLUME` | 75, range 0?100. |
+| `SIRIUS_VOICE_NAME` | Optional exact Windows voice description. |
+| `SIRIUS_VOICE_ALLOW_AI` | false. Allow recognized requests to use configured Gemini. |
+| `SIRIUS_VOICE_SPEAK_CONTENT` | false. Allow reading ordinary response text aloud. |
+
+Run the simulated offline demo with
+`.\.venv\Scripts\python.exe -m examples.synthetic_demo`.
+The demo uses fake AI, desktop and voice providers and temporary SQLite data.
+
+## Roadmap
+
+Next is native Windows desktop and audio acceptance in an isolated user
+session. Calendar integration, mobile/web clients, and multi-agent work
+remain future milestones.
