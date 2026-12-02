@@ -1,23 +1,24 @@
-# Project SIRIUS
+# Project SIRIUS v0.5
 
-SIRIUS is a modular personal assistant for Windows. Start with a terminal and
-a local SQLite database for tasks, reminders and explicit memory. An optional
-Gemini adapter recognizes natural-language requests and proposes actions from
-a fixed tool catalog.
+SIRIUS is a local personal assistant for Windows 10 and 11 with a responsive
+browser dashboard and a preserved terminal interface. It manages tasks,
+reminders and explicit memory in SQLite. Public research and optional local
+voice share the same command boundary. Gemini is optional.
 
 ## Start on Windows
 
-From the repository root in PowerShell:
+Double-click **Start-SIRIUS.cmd**, then paste the one-time pairing code from
+its console into the browser. Keep the console open for reminders. Press
+Ctrl+C in that window to shut down. The launcher uses the project Python 3.13
+virtual environment and installs the local server dependencies if needed.
+Run `.\Setup-SIRIUS.ps1 -Voice -Model` once to add optional local voice and the
+lightweight English model. The Dashboard microphone button starts one explicit
+recording. Enable spoken responses under Settings if desired.
 
-```powershell
-py -3.13 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe run.py
-```
-
-The dependency installation is needed for Gemini. Offline commands and the
-offline tests use the Python standard library. SIRIUS reads the current
-process environment. A .env file is a reference for values you manage locally
+The terminal remains available with `.\.venv\Scripts\python.exe run.py`.
+Close the desktop application before running the terminal against the same
+database. For optional Gemini support, run `.\Setup-SIRIUS.ps1 -AI`.
+SIRIUS reads the current process environment. A .env file is a reference for values you manage locally
 and is never loaded automatically. Export any desired settings in your shell.
 Set `SIRIUS_GEMINI_API_KEY` using your local secret manager and optionally set
 `$env:SIRIUS_GEMINI_MODEL` to an available Gemini model. The provider setting
@@ -73,10 +74,15 @@ The terminal trace redacts string arguments. Use synthetic data for demos.
 ```mermaid
 flowchart TD
     CLI[Terminal] --> CMD[Shared command boundary]
-    VOICE[Manual local voice] --> CMD
+    UI[Responsive local dashboard] --> API[Authenticated loopback FastAPI]
+    API --> CMD
+    UI --> VOICE[Manual local voice]
+    VOICE --> CMD
     CMD --> TTS[Optional Windows speech]
     CMD --> INT[Deterministic intents]
     CMD --> AG[Bounded agent] --> AI[Optional Gemini adapter]
+    CMD --> WEB[Explicit public research]
+    WEB --> READ[Bounded retrieval and optional isolated synthesis]
     AG --> GRANT[Validation and session approval]
     INT --> GRANT
     GRANT --> SVC[Task, reminder and memory services]
@@ -90,8 +96,9 @@ conversation and explicit memory. Module 3 adds the bounded agent,
 guardrails, external actions and controlled Windows desktop support. The
 desktop backend is verified with mocks. Live Windows acceptance is separate.
 
-Run the offline suite with
-`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
+Install the local server test dependencies with `.\Setup-SIRIUS.ps1`, then run
+`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`. Certified release
+checks use Python 3.13 and isolated SQLite fixtures.
 Tests use temporary databases and fake providers and OS boundaries. See
 [SIRIUS_CONTEXT.md](SIRIUS_CONTEXT.md) for development conventions and remaining
 work.
@@ -144,7 +151,7 @@ to Gemini. Voice audio never goes to Gemini.
 |---|---|
 | `SIRIUS_VOICE_ENABLED` | false. Enable the manual input channel at startup. |
 | `SIRIUS_STT_PROVIDER` | vosk |
-| `SIRIUS_STT_MODEL_PATH` | Unpacked local model directory. |
+| `SIRIUS_STT_MODEL_PATH` | Optional directory override. Defaults to `models/vosk-model-small-en-us-0.15`. |
 | `SIRIUS_TTS_PROVIDER` | sapi or none |
 | `SIRIUS_VOICE_DURATION` | 5 seconds, range 1?30. |
 | `SIRIUS_VOICE_TIMEOUT` | 15 seconds, range 1?90 for each recognition or playback operation. |
@@ -171,8 +178,21 @@ or retrieval response. Offline synthesis falls back to excerpts and links.
 The reader supports static HTML and plain text, limits sizes and redirects,
 and rejects local destinations. It cannot render JavaScript-only pages.
 
-## Roadmap
+## Application, privacy and release checks
 
-Next is native Windows desktop and audio acceptance in an isolated user
-session. Calendar integration, mobile/web clients, and multi-agent work
-remain future milestones.
+The dashboard provides Conversation, Tasks, Reminders, Memory, Research,
+Computer control and Settings. The server listens at `127.0.0.1:8765`.
+The PWA can be installed in supported desktop browsers. Its service worker
+caches the interface shell only. The responsive layout fits mobile screens.
+Remote phone connectivity requires a separately verified HTTPS and pairing
+configuration and remains disabled in v0.5.
+
+The optional personality setting `SIRIUS_PERSONALITY=calm` or `direct` changes
+ordinary model response style. Personal data and credentials stay outside
+browser storage. The `--hardware` launcher mode checks local capabilities and
+then requests an explicit recording or playback choice. Use `--demo` for
+synthetic data on port 8766.
+
+Read the [user guide](docs/USER_GUIDE.md), [architecture](docs/ARCHITECTURE.md),
+and [security and privacy](docs/SECURITY.md) for details. After v0.5, use the
+application and collect feedback before considering any new major modules.

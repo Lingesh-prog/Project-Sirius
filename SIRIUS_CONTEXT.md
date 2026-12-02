@@ -1,7 +1,8 @@
 # SIRIUS development context
 
-SIRIUS is a Python 3.13 terminal assistant with a SQLite service/repository
-boundary. `run.py` starts the CLI and reminder scheduler. Keep one coding
+SIRIUS is a Python 3.13 local assistant with terminal and browser entry points
+and a shared SQLite service/repository boundary. `run.py` starts the CLI.
+`python -m app.application` starts the loopback application. Keep one coding
 agent editing at a time, inspect the existing diff, and preserve user data.
 Never commit secrets, private database records, captures, or audio.
 
@@ -94,8 +95,37 @@ provider dependencies are separate. Opting into voice-to-Gemini also enables
 recording voice turns in AI conversation history. No wake word, ongoing recording,
 audio files or automatic downloads.
 
-The combined offline regression suite passed 478 tests. See the README for
+The recovered standalone Module 4 checkpoint passed 478 tests. See the README for
 commands, privacy controls and settings. Native desktop,
 microphone, speaker and model acceptance remain separate from the automated
-software checks. The next milestone is an isolated hardware acceptance run
-with synthetic data, then agreement on the next capability.
+software checks. Native device acceptance is a separate user-initiated check.
+
+## v0.5 local application
+
+`app/application` serves the authenticated loopback API and static PWA. It
+reuses `handle_command`, the same SQLite services, the same ActionSession and
+the existing voice providers. `AssistantLifecycle` locks the database's
+scheduler ownership across the CLI and browser launch paths. Session auth is
+separate from action confirmation. Domain record endpoints use services and
+route deletes through the shared confirmation policy. The browser never
+renders source markup or caches API responses.
+
+`Start-SIRIUS.cmd` launches on `127.0.0.1:8765`. `--demo` uses disposable
+synthetic data on port 8766. `--hardware` asks for an explicit recording or
+playback choice. The default Vosk model is the official small US English
+model in the ignored `models` directory, with `SIRIUS_STT_MODEL_PATH` as an
+override. The installer preserves existing files. The app has a responsive
+mobile layout and loopback-only connectivity. Remote access awaits verified
+HTTPS and pairing. Keep later work tied to everyday-use feedback.
+
+Final offline regression passed 499 tests. Independent Edge smoke checks
+passed at 1440×1050 and 390×844 with synthetic records and providers. One
+measured synthetic server run reached readiness in 0.695 seconds, with a
+59.2 MiB working set and 0.031 CPU seconds over the following two seconds.
+That measurement covers the Python test harness, before Edge started.
+The real Vosk model processed synthetic PCM under normal Windows permissions.
+Physical microphone recording, speaker playback, native desktop input and
+live Gemini remain separate from the software release checks.
+
+See [architecture](docs/ARCHITECTURE.md), [user guide](docs/USER_GUIDE.md) and
+[security notes](docs/SECURITY.md) for workflow, threat boundaries and limits.
