@@ -1,0 +1,122 @@
+"""Shared assistant, voice and research state for the loopback API."""
+
+from collections import deque
+from dataclasses import replace
+from threading import Lock
+
+from app.ai import AIConfigurationError, create_ai_client
+from app.application.security import SessionStore
+from app.core.assistant import handle_command
+from app.core.lifecycle import AssistantLifecycle
+from app.tools.desktop import service as desktop
+from app.tools.web.research import ResearchService
+from app.voice.interfaces import VoiceError
+from app.voice.providers import SapiTextToSpeech
+from app.voice.service import VoiceSession
+
+
+_DEFAULT = object()
+
+
+class Runtime:
+    def __init__(self, database=None, *, ai=_DEFAULT, research=None, voice_factory=None):
+        self.ai = None
+        self._ai_option = ai
+        self.research = research if research is not None else ResearchService.from_environment()
+        self.voice_factory = voice_factory or VoiceSession.from_environment
+        self.sessions = SessionStore()
+        self.delivery = deque(maxlen=40)
+        self.lifecycle = AssistantLifecycle(database, self._notified)
+        self.database = self.lifecycle.database
+        self.ready = False
+        self.voice_slot = Lock()
+
+    def start(self):
+        if self._ai_option is not _DEFAULT:
+            self.ai = self._ai_option
+        else:
+            try:
+                self.ai = create_ai_client()
+            except AIConfigurationError:
+                self.ai = None
+        self.lifecycle.start()
+        self.ready = True
+
+    def stop(self):
+        self.ready = False
+        self.sessions.shutdown()
+        self.lifecycle.stop()
+
+    def _notified(self, reminder):
+        self.delivery.appendleft({"id": reminder[0], "text": reminder[1], "scheduled": reminder[2]})
+
+    def voice(self, session):
+        with session.voice_lock:
+            if session.voice is None:
+                try:
+                    session.voice = self.voice_factory(
+                        conversation=session.conversation, ai_client=self.ai, database_path=self.database,
+                    )
+                except VoiceError:
+                    return None
+            return session.voice
+
+    def capabilities(self, session):
+        voice = self.voice(session)
+        actions = session.conversation.actions
+        devices = voice.capabilities() if voice else {}
+        return {
+            "ai": self.ai is not None,
+            "web": self.research.status(),
+            "desktop": {"status": desktop.capability_status(), "enabled": actions.desktop_enabled,
+                        "target": actions.desktop_target.title if actions.desktop_target else None},
+            "voice": {"state": voice.state.value, "enabled": voice.enabled,
+                      "speech": voice.speech_enabled,
+                      "ready": devices.get("audio") == devices.get("recognition") == "available",
+                      "available": voice.status(devices)} if voice
+                     else {"state": "idle", "enabled": False, "speech": False, "available": "Voice configuration unavailable."},
+            "memory_sharing": actions.share_memory,
+            "mobile": "Loopback only; remote pairing is unavailable.",
+        }
+
+    def command(self, session, text):
+        research = []
+        response = handle_command(
+            text, database_path=self.database, ai_client=self.ai, conversation=session.conversation,
+            research=self.research, research_results=research,
+        )
+        proposal = session.conversation.actions.pending()
+        pending = proposal if proposal and proposal["token"] in response else None
+        result = {"text": response if pending is None else pending["summary"],
+                  "status": "pending" if pending else _command_status(response),
+                  "sources": [], "authorization": pending}
+        if research:
+            web = research[0].as_dict()
+            result.update(text=web["text"], status=web["status"], sources=web["sources"], analysis=web["analysis"])
+        session.history.append({"role": "user", "text": text})
+        session.history.append({"role": "assistant", "text": result["text"], "sources": result["sources"],
+                                "analysis": result.get("analysis")})
+        return result
+
+    def voice_config(self, session, update=None):
+        voice = self.voice(session)
+        if voice is None:
+            return None
+        if update is not None:
+            if "enabled" in update:
+                voice.enabled = update.pop("enabled")
+            if "speech" in update:
+                voice.speech_enabled = update.pop("speech")
+            voice.config = replace(voice.config, **update)
+            if isinstance(voice.tts, SapiTextToSpeech):
+                voice.tts = SapiTextToSpeech(voice.config)
+        return {"enabled": voice.enabled, "speech": voice.speech_enabled, "state": voice.state.value,
+                "rate": voice.config.rate, "volume": voice.config.volume, "voice_name": voice.config.voice_name}
+
+
+def _command_status(text):
+    if text.startswith("AI assistant is unavailable"):
+        return "unavailable"
+    if text.startswith(("Unknown command.", "SIRIUS could not", "That request is not supported", "I could not process")):
+        return "error"
+    return "ok"

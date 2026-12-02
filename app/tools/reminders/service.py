@@ -27,6 +27,13 @@ def create_reminder(text, remind_at, database_path=None):
     )
 
 
+def update_reminder(reminder_id, text, remind_at, database_path=None):
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Reminder text cannot be empty.")
+    _validate_remind_at(remind_at)
+    return repository.update_pending_reminder(reminder_id, text.strip(), remind_at, database_path)
+
+
 def list_reminders(database_path=None):
     """Return reminders ordered by their reminder time."""
     return repository.fetch_reminders(database_path=database_path)

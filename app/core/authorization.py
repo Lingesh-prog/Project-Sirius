@@ -33,6 +33,7 @@ class PendingAction:
     token: str
     expires_at: float
     execute: object
+    summary: str
 
 
 class ActionSession:
@@ -50,8 +51,17 @@ class ActionSession:
     def propose(self, name, summary, execute):
         token = secrets.token_hex(8)
         with self._lock:
-            self._pending = PendingAction(name, token, self._clock() + self._ttl, execute)
+            self._pending = PendingAction(name, token, self._clock() + self._ttl, execute, summary)
         return f"{summary} To approve, type confirm {token}. To decline, type cancel."
+
+    def pending(self):
+        """Return approval details for the authenticated owner of this session."""
+        with self._lock:
+            pending = self._pending
+            if pending is None or self._clock() >= pending.expires_at:
+                self._pending = None
+                return None
+            return {"name": pending.name, "token": pending.token, "summary": pending.summary}
 
     def cancel(self):
         with self._lock:

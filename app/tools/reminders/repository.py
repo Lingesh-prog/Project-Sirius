@@ -33,6 +33,19 @@ def fetch_reminders(database_path=None):
         connection.close()
 
 
+def update_pending_reminder(reminder_id, text, remind_at, database_path=None):
+    connection = get_connection(database_path)
+    try:
+        result = connection.execute(
+            "UPDATE reminders SET text = ?, remind_at = ? WHERE id = ? AND status = 'Pending'",
+            (text, remind_at, reminder_id),
+        )
+        connection.commit()
+        return result.rowcount > 0
+    finally:
+        connection.close()
+
+
 def update_reminder_status(reminder_id, status, database_path=None):
     """Update a reminder status and report whether it was found."""
     connection = get_connection(database_path)

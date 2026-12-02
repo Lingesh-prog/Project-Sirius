@@ -1,0 +1,1 @@
+"""Local SIRIUS web application."""

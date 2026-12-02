@@ -195,6 +195,15 @@ class VoiceIntegrationTests(unittest.TestCase):
 
 
 class NativeProviderTests(unittest.TestCase):
+    def test_vosk_status_checks_the_model_is_readable(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch("importlib.util.find_spec", return_value=object()):
+            target = Path(folder)
+            recognizer = VoskSpeechToText(target)
+            self.assertIn("unreadable", recognizer.status())
+            (target / "am").mkdir()
+            (target / "am" / "final.mdl").write_bytes(b"synthetic")
+            self.assertEqual(recognizer.status(), "available")
+
     def test_input_stream_closes_after_synthetic_capture(self):
         module = types.SimpleNamespace(CallbackStop=type("CallbackStop", (Exception,), {}))
         closed = mock.Mock()

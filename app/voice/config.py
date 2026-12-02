@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.voice.interfaces import VoiceError
+from app.voice.model_setup import MODELS, NAME
 
 
 @dataclass(frozen=True)
@@ -30,7 +31,7 @@ class VoiceConfig:
             raise VoiceError("Voice providers are vosk for recognition and sapi or none for speech.")
         model = env.get("SIRIUS_STT_MODEL_PATH", "").strip()
         try:
-            model_path = Path(model).expanduser() if model else None
+            model_path = Path(model).expanduser() if model else MODELS / NAME
         except RuntimeError as error:
             raise VoiceError("SIRIUS_STT_MODEL_PATH could not be resolved.") from error
         return cls(

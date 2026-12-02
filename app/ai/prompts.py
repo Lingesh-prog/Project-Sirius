@@ -56,7 +56,11 @@ TOOL_CALLING_SYSTEM_PROMPT = (
 
 def build_tool_system_prompt(tool_catalog, today=None):
     """Return the system prompt that turns user text into tool requests."""
-    prompt = TOOL_CALLING_SYSTEM_PROMPT
+    from os import environ
+
+    style = environ.get("SIRIUS_PERSONALITY", "calm").strip().lower()
+    voice = "Use direct, brief phrasing." if style == "direct" else "Use calm, professional and concise phrasing."
+    prompt = TOOL_CALLING_SYSTEM_PROMPT + "\nYou are SIRIUS. " + voice
     if today:
         prompt = f"{prompt}\nCurrent date: {today}"
 

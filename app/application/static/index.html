@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080e1b">
+  <meta name="description" content="SIRIUS, your local personal assistant">
+  <title>SIRIUS</title>
+  <link rel="icon" href="/assets/icon-192.png">
+  <link rel="manifest" href="/assets/manifest.webmanifest">
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to workspace</a>
+  <div class="layout" id="workspace">
+    <aside class="sidebar">
+      <div class="brand"><img src="/assets/icon-192.png" alt=""><div><strong>SIRIUS</strong><small>Personal assistant</small></div></div>
+      <nav aria-label="Workspace">
+        <button data-view="overview" aria-current="page"><span aria-hidden="true">&#9673;</span>Overview</button>
+        <button data-view="conversation"><span aria-hidden="true">&#9712;</span>Conversation</button>
+        <button data-view="tasks"><span aria-hidden="true">&#10003;</span>Tasks</button>
+        <button data-view="reminders"><span aria-hidden="true">&#9687;</span>Reminders</button>
+        <button data-view="memory"><span aria-hidden="true">&#9671;</span>Memory</button>
+        <button data-view="research"><span aria-hidden="true">&#9906;</span>Research</button>
+        <button data-view="desktop"><span aria-hidden="true">&#9635;</span>Computer control</button>
+        <button data-view="settings"><span aria-hidden="true">&#9881;</span>Settings</button>
+      </nav>
+      <div class="sidebar-foot"><span class="signal" id="connection-dot"></span><span id="connection">Connecting to SIRIUS</span><button id="sign-out" class="text-button" hidden>Sign out</button></div>
+    </aside>
+    <main id="main">
+      <header class="top"><span>WORKSPACE</span><span id="local-mode" class="tag">LOCAL SESSION</span></header>
+      <section id="overview" class="view">
+        <div class="page-heading">
+          <div><h1 id="overview-heading">SIRIUS</h1><p id="greeting">Connect to your local assistant to get started.</p></div>
+          <button data-jump="settings" class="secondary">Settings</button>
+        </div>
+        <div class="overview-grid">
+          <article id="voice-panel" class="panel voice-panel" data-state="idle">
+            <div class="panel-bar"><h2>Assistant</h2><span id="voice-state" class="tag" role="status">IDLE</span></div>
+            <div class="orb-stage" aria-hidden="true"><div class="orbit o1"></div><div class="orbit o2"></div><div class="orbit o3"></div><div class="orb"><div></div></div></div>
+            <div class="voice-controls"><button class="primary" id="mic" type="button" disabled><span aria-hidden="true">&#9679;</span> Start microphone</button><button class="secondary" id="cancel-mic" type="button" hidden>Cancel voice</button></div>
+            <p class="subtle centered" id="voice-caption">Voice connection pending.</p>
+          </article>
+          <div class="overview-side">
+            <article class="panel"><div class="panel-bar"><h2>At a glance</h2></div><div class="counts"><div><strong id="pending-count">—</strong><span>Pending tasks</span></div><div><strong id="overdue-count">—</strong><span>Overdue tasks</span></div></div></article>
+            <article class="panel"><div class="panel-bar"><h2>Upcoming reminders</h2><button data-jump="reminders" class="text-button">View</button></div><ul class="brief-list" id="upcoming"><li>Loading reminders…</li></ul></article>
+            <article class="panel"><div class="panel-bar"><h2>Capabilities</h2></div><ul id="capability-list" class="brief-list"><li>Checking availability…</li></ul></article>
+          </div>
+        </div>
+        <article class="panel command-panel">
+          <div class="panel-bar"><h2>Send a command</h2><button data-jump="conversation" class="text-button">Conversation</button></div>
+          <form id="quick-command" class="command-form"><label class="sr-only" for="quick-text">Command</label><input id="quick-text" name="text" maxlength="4000" placeholder="Ask SIRIUS or type a command" required><button class="primary" type="submit">Send</button></form>
+          <div class="quick-actions"><button data-command="list tasks">List tasks</button><button data-command="list reminders">List reminders</button><button data-jump="research">Research</button></div>
+        </article>
+        <article class="panel"><div class="panel-bar"><h2>Recent activity</h2></div><div id="activity" class="brief-list"></div></article>
+      </section>
+      <section id="conversation" class="view" hidden>
+        <div class="page-heading"><div><h1>Conversation</h1><p>Ask a question or give SIRIUS a command.</p></div></div>
+        <article class="panel chat-panel">
+          <ol class="messages" id="messages" aria-live="polite"></ol>
+          <form id="chat-command" class="command-form"><label class="sr-only" for="chat-text">Message</label><input id="chat-text" name="text" maxlength="4000" placeholder="Message SIRIUS" required><button class="primary" type="submit">Send</button></form>
+        </article>
+      </section>
+      <section id="tasks" class="view" hidden>
+        <div class="page-heading"><div><h1>Tasks</h1><p>Manage priorities, deadlines and completion.</p></div>
+          <label class="compact">Filter<select id="task-filter"><option value="">All tasks</option><option>Pending</option><option>Completed</option></select></label></div>
+        <form id="tasks-form" class="panel record-form"><h2>New task</h2>
+          <label>Title<input name="title" maxlength="240" required></label><label>Description<input name="description" maxlength="2000"></label>
+          <label>Deadline<input name="due_date" type="date"></label><label>Priority<select name="priority"><option>Low</option><option selected>Medium</option><option>High</option></select></label>
+          <div class="form-actions"><button class="primary" type="submit">Save task</button><button class="secondary" type="reset" hidden>Cancel edit</button></div>
+        </form><div id="tasks-list" class="record-list"></div>
+      </section>
+      <section id="reminders" class="view" hidden>
+        <div class="page-heading"><div><h1>Reminders</h1><p>Notifications arrive while SIRIUS is running.</p></div></div>
+        <form id="reminders-form" class="panel record-form"><h2>New reminder</h2>
+          <label>Reminder<input name="text" maxlength="240" required></label><label>When<input name="remind_at" type="datetime-local" required></label>
+          <div class="form-actions"><button class="primary" type="submit">Save reminder</button><button class="secondary" type="reset" hidden>Cancel edit</button></div>
+        </form><div id="reminders-list" class="record-list"></div>
+      </section>
+      <section id="memory" class="view" hidden>
+        <div class="page-heading"><div><h1>Memory</h1><p>Manage the details you explicitly save.</p></div></div>
+        <form id="memory-form" class="panel record-form"><h2>New memory</h2>
+          <label>Key<input name="key" maxlength="120" required></label><label>Value<textarea name="value" maxlength="4000" rows="2" required></textarea></label>
+          <div class="form-actions"><button class="primary" type="submit">Save memory</button><button class="secondary" type="reset" hidden>Cancel edit</button></div>
+        </form><div id="memory-list" class="record-list"></div>
+      </section>
+      <section id="research" class="view" hidden>
+        <div class="page-heading"><div><h1>Research</h1><p id="search-provider">Checking the public research provider…</p></div></div>
+        <form id="research-form" class="panel record-form"><h2>Public sources</h2>
+          <label>Mode<select name="mode"><option value="search">Search</option><option value="research">Research and compare</option><option value="read">Read a webpage</option></select></label>
+          <label>Topic or public URL<input name="topic" required maxlength="2048"></label>
+          <div class="form-actions"><button class="primary" type="submit">Run research</button></div>
+        </form><div class="record-list" id="research-results" aria-live="polite"></div>
+      </section>
+      <section id="desktop" class="view" hidden>
+        <div class="page-heading"><div><h1>Computer control</h1><p>Approve the window and each sensitive action.</p></div></div>
+        <article class="panel"><h2>Desktop access</h2><p id="desktop-status" class="subtle">Checking availability…</p>
+          <div class="form-actions"><button id="desktop-toggle" class="primary">Enable desktop access</button><button id="desktop-windows" class="secondary">List windows</button></div>
+          <form class="command-form" id="desktop-target"><label class="sr-only" for="window-name">Window title</label><input id="window-name" name="title" maxlength="200" required placeholder="Unique window title"><button type="submit" class="secondary">Select window</button></form>
+          <pre id="desktop-result" aria-live="polite"></pre></article>
+      </section>
+      <section id="settings" class="view" hidden>
+        <div class="page-heading"><div><h1>Settings</h1><p>Manage this local session and its capabilities.</p></div></div>
+        <article class="panel settings-info"><h2>Diagnostics</h2><p id="diagnostics">Checking availability…</p><p id="mobile-status"></p><p>Provider credentials are configured in the launch environment.</p></article>
+        <form id="settings-form" class="panel record-form">
+          <h2>Voice and privacy</h2>
+          <label class="check"><input name="enabled" type="checkbox"> Enable manual microphone</label>
+          <label class="check"><input name="speech" type="checkbox"> Speak voice responses</label>
+          <label>Windows voice name<input name="voice_name" maxlength="120" placeholder="Default system voice"></label>
+          <label>Speech rate<input name="rate" type="number" min="-10" max="10" value="0" required></label>
+          <label>Volume<input name="volume" type="number" min="0" max="100" value="75" required></label>
+          <label class="check"><input name="memory_sharing" type="checkbox"> Share relevant memories with Gemini</label>
+          <label>Appearance<select id="appearance"><option value="ambient">Ambient</option><option value="quiet">Reduced visual effects</option></select></label>
+          <div class="form-actions"><button class="primary" type="submit">Save settings</button></div>
+        </form>
+      </section>
+      <section id="approval" class="panel approval" aria-live="polite" hidden>
+        <h2>Approval required</h2><p id="approval-text"></p>
+        <div class="form-actions"><button id="approve" class="primary">Approve once</button><button id="decline" class="secondary">Cancel</button></div>
+      </section>
+      <p id="feedback" class="feedback" role="status" hidden></p>
+    </main>
+  </div>
+  <dialog id="pair-dialog" aria-labelledby="pair-title">
+    <div class="brand"><img src="/assets/icon-192.png" alt=""><div><strong>SIRIUS</strong><small>Personal assistant</small></div></div>
+    <h1 id="pair-title">Pair this browser</h1>
+    <p>Enter the one-time code shown in the SIRIUS launcher window.</p>
+    <form id="pair-form"><label>Pairing code<input name="code" required maxlength="120" autocomplete="off" spellcheck="false"></label><button class="primary" type="submit">Connect</button></form>
+    <p id="pair-feedback" role="status"></p>
+  </dialog>
+</body>
+</html>

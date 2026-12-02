@@ -23,6 +23,14 @@ def save_memory(key, value, database_path=None):
     return repository.upsert_memory(key, value, now, database_path=database_path)
 
 
+def edit_memory(memory_id, key, value, database_path=None):
+    _validate_memory_id(memory_id)
+    key = _validate_text("key", key)
+    value = _validate_text("value", value)
+    now = datetime.now().isoformat(timespec="seconds")
+    return repository.update_memory_by_id(memory_id, key, value, now, database_path)
+
+
 def list_memories(database_path=None):
     """Return all memories ordered by their key."""
     return repository.fetch_memories(database_path=database_path)

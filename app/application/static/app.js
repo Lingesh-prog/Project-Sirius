@@ -1,0 +1,508 @@
+"use strict";
+
+const $ = id => document.getElementById(id);
+const el = (tag, text, className) => {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+
+let csrf = "";
+let view = "overview";
+let pending = null;
+let caps = null;
+let voiceRunning = false;
+let commandRunning = false;
+let seenReminders = new Set();
+let latestResearch = null;
+
+async function api(path, method = "GET", data = null) {
+  const options = { method, credentials: "same-origin", cache: "no-store", headers: {} };
+  if (method !== "GET") {
+    options.headers["Content-Type"] = "application/json";
+    if (csrf) options.headers["X-Sirius-CSRF"] = csrf;
+    options.body = JSON.stringify(data ?? {});
+  }
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch (_) {
+    throw Error("The local SIRIUS backend is unavailable. Start the Windows launcher.");
+  }
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}));
+    const error = Error(detail.detail || "SIRIUS could not complete this request.");
+    error.status = response.status;
+    if (response.status === 401 && csrf && path !== "/api/pair") disconnect();
+    throw error;
+  }
+  return response.json();
+}
+
+function feedback(message, error = false) {
+  const node = $("feedback");
+  node.hidden = !message;
+  node.textContent = message;
+  node.classList.toggle("error", error);
+  if (message) node.scrollIntoView({ block: "nearest" });
+}
+
+function connection(ready, label) {
+  $("connection").textContent = label;
+  $("connection-dot").classList.toggle("online", ready);
+}
+
+function disconnect() {
+  csrf = "";
+  caps = null;
+  latestResearch = null;
+  seenReminders = new Set();
+  setApproval(null);
+  $("sign-out").hidden = true;
+  $("mic").disabled = true;
+  for (const id of ["messages", "tasks-list", "reminders-list", "memory-list", "research-results", "activity", "upcoming"]) {
+    $(id).replaceChildren();
+  }
+  $("desktop-result").textContent = "";
+  $("pending-count").textContent = "—";
+  $("overdue-count").textContent = "—";
+  $("settings-form").reset();
+  for (const kind of ["tasks", "reminders", "memory"]) {
+    const form = $(kind + "-form");
+    form.reset();
+    form.dataset.id = "";
+    delete form.dataset.originalTime;
+  }
+  connection(true, "Browser pairing required");
+  if (!$("pair-dialog").open) $("pair-dialog").showModal();
+}
+
+function setApproval(approval) {
+  pending = approval || null;
+  $("approval").hidden = !pending;
+  $("approval-text").textContent = pending ? pending.summary : "";
+}
+
+function sourceList(sources) {
+  const list = el("ol", undefined, "sources");
+  for (const source of sources || []) {
+    const row = el("li");
+    try {
+      const url = new URL(source.url);
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) continue;
+      const link = el("a", source.title || url.hostname);
+      link.href = url.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      row.append(link);
+    } catch (_) {
+      continue;
+    }
+    if (source.snippet) row.append(el("p", source.snippet));
+    list.append(row);
+  }
+  return list;
+}
+
+function displayResponse(node, result) {
+  node.append(el("p", result.text || ""));
+  if (result.analysis) {
+    node.append(el("h2", "AI synthesis"), el("p", result.analysis, "analysis"));
+  }
+  if (result.sources?.length) node.append(sourceList(result.sources));
+}
+
+function messages(rows) {
+  const list = $("messages");
+  list.replaceChildren();
+  if (!rows.length) list.append(el("li", "No messages yet. Try “list tasks”.", "subtle"));
+  for (const message of rows) {
+    const item = el("li", undefined, "message " + (message.role === "user" ? "user" : "assistant"));
+    item.append(el("strong", message.role === "user" ? "You" : "SIRIUS"));
+    displayResponse(item, message);
+    list.append(item);
+  }
+  list.scrollTop = list.scrollHeight;
+}
+
+function stamp(value) {
+  if (!value) return "No deadline";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? value : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+}
+
+function capabilityList(values) {
+  const list = $("capability-list");
+  list.replaceChildren();
+  for (const [name, status] of values) {
+    const row = el("li");
+    row.append(el("b", name), document.createTextNode(" · " + status));
+    list.append(row);
+  }
+}
+
+async function refreshCaps() {
+  caps = await api("/api/capabilities");
+  const web = caps.web.enabled ? caps.web.provider + " · " + caps.web.search : "Disabled";
+  $("search-provider").textContent = web;
+  $("overview-heading").textContent = "SIRIUS is ready";
+  $("greeting").textContent = caps.ai
+    ? "Local services are ready. Gemini is configured."
+    : "Local services are ready. Gemini is unavailable.";
+  $("desktop-status").textContent = caps.desktop.status + " · " + (caps.desktop.enabled ? "Enabled" : "Off") +
+    (caps.desktop.target ? " · " + caps.desktop.target : "");
+  $("desktop-toggle").textContent = caps.desktop.enabled ? "Disable desktop access" : "Enable desktop access";
+  $("desktop-windows").disabled = !caps.desktop.enabled;
+  $("desktop-target").querySelector("button").disabled = !caps.desktop.enabled;
+  $("diagnostics").textContent = (caps.ai ? "Gemini configured" : "Gemini unavailable") + " · " + web + " · " + caps.voice.available;
+  $("mobile-status").textContent = caps.mobile;
+  $("voice-caption").textContent = caps.voice.ready
+    ? (caps.voice.enabled ? "Manual recording is ready." : "Starting voice enables the microphone for this session.")
+    : caps.voice.available;
+  $("mic").textContent = caps.voice.ready && !caps.voice.enabled ? "Enable and start microphone" : "Start microphone";
+  $("mic").disabled = voiceRunning || !caps.voice.ready;
+  setVoice(caps.voice.state);
+  capabilityList([["AI", caps.ai ? "Configured" : "Unavailable"], ["Web", web],
+    ["Voice", caps.voice.ready ? (caps.voice.enabled ? "Ready" : "Off") : "Unavailable"],
+    ["Desktop", caps.desktop.enabled ? "Enabled" : "Off"]]);
+}
+
+async function refreshOverview() {
+  const [data, history] = await Promise.all([api("/api/dashboard"), api("/api/conversation")]);
+  $("pending-count").textContent = data.pending_tasks;
+  $("overdue-count").textContent = data.overdue_tasks;
+  $("upcoming").replaceChildren(...(data.upcoming.length
+    ? data.upcoming.slice(0, 3).map(row => el("li", row.text + " · " + stamp(row.remind_at)))
+    : [el("li", "No upcoming reminders.")]));
+  const recent = [...data.notifications.slice(0, 2).map(item => "Reminder delivered · " + item.text),
+    ...history.filter(row => row.role === "assistant").slice(-3).reverse().map(row => row.text.slice(0, 140))];
+  $("activity").replaceChildren(...(recent.length ? recent.map(text => el("p", text)) : [el("p", "No recent activity.")]));
+}
+
+async function refreshView() {
+  if (!csrf) return;
+  const { authorization } = await api("/api/authorization");
+  setApproval(authorization);
+  if (view === "overview") await Promise.all([refreshOverview(), refreshCaps()]);
+  else if (view === "conversation") messages(await api("/api/conversation"));
+  else if (["tasks", "reminders", "memory"].includes(view)) await refreshRecords(view);
+  else if (view === "settings") await settings();
+  else if (view === "desktop" || view === "research") await refreshCaps();
+}
+
+async function openView(next) {
+  view = next;
+  for (const section of document.querySelectorAll(".view")) section.hidden = section.id !== next;
+  for (const button of document.querySelectorAll("[data-view]")) {
+    if (button.dataset.view === next) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  window.scrollTo(0, 0);
+  feedback("");
+  try {
+    await refreshView();
+  } catch (error) {
+    feedback(error.message, true);
+  }
+}
+
+async function sendCommand(text, desktop = false) {
+  if (commandRunning) return;
+  commandRunning = true;
+  if (!desktop) await openView("conversation");
+  feedback("Processing command…");
+  try {
+    const result = await api("/api/command", "POST", {text});
+    setApproval(result.authorization);
+    if (desktop) $("desktop-result").textContent = result.text;
+    await refreshView();
+    feedback("");
+  } catch (error) {
+    feedback(error.message, true);
+  } finally {
+    commandRunning = false;
+  }
+}
+
+function button(text, action, css = "secondary") {
+  const node = el("button", text, css);
+  node.type = "button";
+  node.addEventListener("click", async () => {
+    node.disabled = true;
+    try {
+      await action();
+    } catch (error) {
+      feedback(error.message, true);
+    } finally {
+      node.disabled = false;
+    }
+  });
+  return node;
+}
+
+function localInput(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.valueOf())) return "";
+  return new Date(date.valueOf() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function beginEdit(kind, data) {
+  const form = $(kind + "-form");
+  form.dataset.id = data.id;
+  for (const field of Object.keys(data)) {
+    const input = form.elements.namedItem(field);
+    if (input) input.value = field === "remind_at" ? localInput(data[field]) : (data[field] ?? "");
+  }
+  if (kind === "reminders") form.dataset.originalTime = data.remind_at;
+  form.querySelector("h2").textContent = "Edit " + ({tasks:"task",reminders:"reminder",memory:"memory"}[kind]);
+  form.querySelector("[type=reset]").hidden = false;
+  form.querySelector("input").focus();
+  form.scrollIntoView({block:"nearest"});
+}
+
+async function refreshRecords(kind) {
+  const filter = kind === "tasks" && $("task-filter").value;
+  const data = await api("/api/" + kind + (filter ? "?status=" + encodeURIComponent(filter) : ""));
+  const list = $(kind + "-list");
+  list.replaceChildren();
+  if (!data.length) list.append(el("p", "No records in this view.", "subtle"));
+  for (const item of data) {
+    const row = el("article", undefined, "panel row" + (item.overdue ? " overdue" : ""));
+    const body = el("div");
+    body.append(el("h2", item.title || item.text || item.key));
+    if (kind === "tasks") {
+      if (item.description) body.append(el("p", item.description));
+      body.append(el("p", [item.status, item.priority, stamp(item.due_date), item.overdue && "Overdue"].filter(Boolean).join(" · "), "subtle"));
+    } else if (kind === "reminders") body.append(el("p", item.status + " · " + stamp(item.remind_at), "subtle"));
+    else body.append(el("p", item.value));
+    const actions = el("div", undefined, "form-actions");
+    if (kind !== "reminders" || item.status === "Pending") actions.append(button("Edit", () => beginEdit(kind, item)));
+    if (item.status === "Pending") actions.append(button("Complete", async () => {
+      await api("/api/" + kind + "/" + item.id + "/complete", "POST");
+      await refreshView();
+    }));
+    actions.append(button("Delete", async () => {
+      const result = await api("/api/" + kind + "/" + item.id, "DELETE");
+      setApproval(result.authorization);
+      if (result.authorization) $("approval").scrollIntoView({block:"nearest"});
+    }));
+    row.append(body, actions);
+    list.append(row);
+  }
+}
+
+for (const kind of ["tasks", "reminders", "memory"]) {
+  const form = $(kind + "-form");
+  form.addEventListener("reset", () => {
+    form.dataset.id = "";
+    delete form.dataset.originalTime;
+    form.querySelector("h2").textContent = "New " + ({tasks:"task",reminders:"reminder",memory:"memory"}[kind]);
+    form.querySelector("[type=reset]").hidden = true;
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    if (kind === "tasks") data.due_date = data.due_date || null;
+    if (kind === "reminders" && form.dataset.originalTime && localInput(form.dataset.originalTime) === data.remind_at) {
+      data.remind_at = form.dataset.originalTime;
+    }
+    try {
+      const id = form.dataset.id;
+      await api("/api/" + kind + (id ? "/" + id : ""), id ? "PUT" : "POST", data);
+      form.reset();
+      await refreshView();
+      feedback("Saved.");
+    } catch (error) {
+      feedback(error.message, true);
+    }
+  });
+}
+
+async function settings() {
+  const {voice, capabilities} = await api("/api/settings");
+  const form = $("settings-form");
+  await refreshCaps();
+  for (const name of ["enabled", "speech"]) form.elements[name].checked = Boolean(voice && voice[name]);
+  form.elements.memory_sharing.checked = capabilities.memory_sharing;
+  for (const name of ["rate", "volume", "voice_name"]) {
+    if (voice) form.elements[name].value = voice[name] ?? "";
+  }
+}
+
+function setVoice(state) {
+  $("voice-panel").dataset.state = state;
+  $("voice-state").textContent = (state || "idle").toUpperCase();
+}
+
+async function startVoice() {
+  if (voiceRunning) return;
+  voiceRunning = true;
+  $("mic").disabled = true;
+  $("cancel-mic").hidden = false;
+  const poll = setInterval(async () => {
+    try {
+      if (voiceRunning) setVoice((await api("/api/voice")).state);
+    } catch (_) {
+      // The start request reports the network result.
+    }
+  }, 500);
+  try {
+    if (caps && !caps.voice.enabled) await api("/api/settings", "PUT", {enabled: true});
+    const result = await api("/api/voice/start", "POST");
+    setApproval(result.authorization);
+    feedback(result.feedback || result.text);
+    if (view === "overview") await refreshOverview();
+    if (view === "conversation") messages(await api("/api/conversation"));
+  } catch (error) {
+    feedback(error.message, true);
+  } finally {
+    clearInterval(poll);
+    voiceRunning = false;
+    $("cancel-mic").hidden = true;
+    if (csrf) await refreshCaps().catch(error => feedback(error.message, true));
+  }
+}
+
+for (const id of ["quick-command", "chat-command"]) {
+  $(id).addEventListener("submit", event => {
+    event.preventDefault();
+    if (commandRunning) return;
+    const input = event.target.elements.text;
+    const value = input.value.trim();
+    if (!value) return;
+    input.value = "";
+    sendCommand(value);
+  });
+}
+for (const node of document.querySelectorAll("[data-view], [data-jump]")) {
+  node.addEventListener("click", () => openView(node.dataset.view || node.dataset.jump));
+}
+for (const node of document.querySelectorAll("[data-command]")) {
+  node.addEventListener("click", () => sendCommand(node.dataset.command));
+}
+$("task-filter").addEventListener("change", () => refreshRecords("tasks").catch(error => feedback(error.message,true)));
+$("mic").addEventListener("click", startVoice);
+$("cancel-mic").addEventListener("click", () => api("/api/voice/cancel", "POST").catch(error => feedback(error.message,true)));
+$("desktop-toggle").addEventListener("click", () => sendCommand(caps?.desktop.enabled ? "desktop off" : "desktop on", true));
+$("desktop-windows").addEventListener("click", () => sendCommand("desktop windows", true));
+$("desktop-target").addEventListener("submit", event => {
+  event.preventDefault();
+  sendCommand("desktop select " + event.target.elements.title.value.trim(), true);
+});
+$("appearance").addEventListener("change", event => document.body.classList.toggle("quiet",event.target.value === "quiet"));
+
+$("settings-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const controls = event.target.elements;
+  try {
+    await api("/api/settings", "PUT", {enabled: controls.enabled.checked, speech: controls.speech.checked,
+      rate: Number(controls.rate.value), volume: Number(controls.volume.value),
+      voice_name: controls.voice_name.value.trim() || null, memory_sharing: controls.memory_sharing.checked});
+    await settings();
+    feedback("Settings saved for this session.");
+  } catch (error) {
+    feedback(error.message, true);
+  }
+});
+
+$("research-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const submit = event.target.querySelector("[type=submit]");
+  submit.disabled = true;
+  const output = $("research-results");
+  output.replaceChildren(el("p", "Retrieving public sources…"));
+  try {
+    latestResearch = await api("/api/research", "POST", Object.fromEntries(new FormData(event.target)));
+    const result = el("article", undefined, "panel");
+    displayResponse(result, latestResearch);
+    output.replaceChildren(result);
+  } catch (error) {
+    output.replaceChildren(el("p", error.message));
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+async function decide(approve) {
+  if (!pending) return;
+  const token = pending.token;
+  setApproval(null);
+  try {
+    const result = await api("/api/authorization/" + (approve ? "confirm" : "cancel"), "POST", approve ? {code:token} : {});
+    if (view === "desktop") $("desktop-result").textContent = result.text;
+    await refreshView();
+    feedback(result.text);
+  } catch (error) {
+    feedback(error.message, true);
+    await refreshView().catch(() => {});
+  }
+}
+$("approve").addEventListener("click", () => decide(true));
+$("decline").addEventListener("click", () => decide(false));
+$("pair-dialog").addEventListener("cancel", event => event.preventDefault());
+$("pair-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const submit = event.target.querySelector("[type=submit]");
+  submit.disabled = true;
+  try {
+    const result = await api("/api/pair", "POST", {code:event.target.elements.code.value});
+    event.target.reset();
+    $("pair-feedback").textContent = "";
+    await connected(result);
+  } catch (error) {
+    $("pair-feedback").textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+});
+$("sign-out").addEventListener("click", async () => {
+  try {
+    await api("/api/logout", "POST");
+    disconnect();
+    $("pair-feedback").textContent = "Signed out. Restart the launcher for a fresh pairing code.";
+  } catch (error) {
+    feedback(error.message, true);
+  }
+});
+
+async function connected(session) {
+  csrf = session.csrf;
+  if ($("pair-dialog").open) $("pair-dialog").close();
+  $("sign-out").hidden = false;
+  connection(true, "Local backend connected");
+  await refreshView();
+  const reminders = await api("/api/notifications");
+  seenReminders = new Set(reminders.map(item => item.id));
+}
+
+async function start() {
+  try {
+    const health = await api("/health");
+    if (!health.ready) throw Error("SIRIUS is starting. Refresh when the launcher reports ready.");
+    try {
+      await connected(await api("/api/session"));
+    } catch (error) {
+      if (error.status === 401) disconnect();
+      else throw error;
+    }
+  } catch (error) {
+    connection(false, "Local backend offline");
+    $("overview-heading").textContent = "SIRIUS";
+    $("greeting").textContent = "The interface is available. Start the local backend to use your assistant.";
+    feedback(error.message, true);
+  }
+}
+
+setInterval(() => {
+  if (!csrf || document.hidden || commandRunning || voiceRunning) return;
+  api("/api/notifications").then(items => {
+    const delivered = items.find(item => !seenReminders.has(item.id));
+    seenReminders = new Set(items.map(item => item.id));
+    if (delivered) feedback("Reminder delivered · " + delivered.text);
+    if (view === "overview") return refreshOverview();
+  }).catch(() => connection(false, "Local backend unavailable"));
+}, 30000);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+start();

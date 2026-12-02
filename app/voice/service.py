@@ -49,10 +49,12 @@ class VoiceSession:
         tts = SapiTextToSpeech(config) if config.tts_provider == "sapi" else None
         return cls(config, SoundDeviceInput(), VoskSpeechToText(config.model), tts, **kwargs)
 
-    def status(self):
-        audio = _status(self.audio)
-        stt = _status(self.stt)
-        tts = _status(self.tts)
+    def capabilities(self):
+        return {"audio": _status(self.audio), "recognition": _status(self.stt), "speech": _status(self.tts)}
+
+    def status(self, capabilities=None):
+        capabilities = self.capabilities() if capabilities is None else capabilities
+        audio, stt, tts = (capabilities[name] for name in ("audio", "recognition", "speech"))
         return (
             f"Voice {self.state.value}. Input {'on' if self.enabled else 'off'}. "
             f"Microphone: {audio}. Recognition: {stt}. Speech: {tts} "

@@ -1,5 +1,7 @@
 """SQLite persistence operations for SIRIUS memories."""
 
+from sqlite3 import IntegrityError
+
 from app.storage.database import get_connection
 
 
@@ -111,6 +113,21 @@ def _escape_like_pattern(query):
         .replace("%", "\\%")
         .replace("_", "\\_")
     )
+
+
+def update_memory_by_id(memory_id, key, value, updated_at, database_path=None):
+    connection = get_connection(database_path)
+    try:
+        result = connection.execute(
+            "UPDATE memories SET key = ?, value = ?, updated_at = ? WHERE id = ?",
+            (key, value, updated_at, memory_id),
+        )
+        connection.commit()
+        return result.rowcount > 0
+    except IntegrityError as error:
+        raise ValueError("That memory key is already in use.") from error
+    finally:
+        connection.close()
 
 
 def delete_memory_by_id(memory_id, database_path=None):

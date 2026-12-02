@@ -79,9 +79,15 @@ class VoskSpeechToText:
     def status(self):
         if importlib.util.find_spec("vosk") is None:
             return "install vosk"
-        if self._model is None or not self._model.is_dir():
+        if self._model is None:
             return "set SIRIUS_STT_MODEL_PATH to an installed model directory"
-        return "available"
+        try:
+            with (self._model / "am" / "final.mdl").open("rb") as model_file:
+                if model_file.read(1):
+                    return "available"
+        except OSError:
+            pass
+        return "local Vosk model is missing or unreadable"
 
     def transcribe(self, pcm, timeout, cancel):
         _check_cancel(cancel)
