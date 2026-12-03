@@ -170,7 +170,7 @@ class GeminiClientTests(unittest.TestCase):
         sdk_client = FakeSdkClient(error=Exception("503 backend broken"))
         client = GeminiClient(api_key="key-123", sdk_client=sdk_client)
 
-        with self.assertRaisesRegex(AIProviderError, "503 backend broken"):
+        with self.assertRaisesRegex(AIProviderError, "Gemini could not complete the request"):
             client.generate_text("Hello")
 
     def test_failed_interaction_status_is_converted_to_a_clean_error(self):
@@ -179,7 +179,7 @@ class GeminiClientTests(unittest.TestCase):
         )
         client = GeminiClient(api_key="key-123", sdk_client=sdk_client)
 
-        with self.assertRaisesRegex(AIProviderError, "quota exceeded"):
+        with self.assertRaisesRegex(AIProviderError, "Gemini interaction failed"):
             client.generate_text("Hello")
 
     def test_empty_output_is_converted_to_a_clean_error(self):

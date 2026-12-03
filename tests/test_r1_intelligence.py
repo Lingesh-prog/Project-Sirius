@@ -1,0 +1,70 @@
+"""Local intelligence, provider selection and conservative intent regressions."""
+
+import io
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+from unittest import mock
+
+from app.ai.client import AIConfigurationError, create_interactive_client
+from app.ai.ollama import OllamaClient, installed_models
+from app.core.assistant import handle_command
+from app.core.conversation import ConversationContext
+from app.core.natural import local_reply
+from app.storage.database import initialize_database
+from app.tools.reminders.service import list_reminders
+
+
+class Reply(io.BytesIO):
+    status = 200
+
+
+class IntelligenceTests(unittest.TestCase):
+    def test_auto_selects_only_installed_local_model(self):
+        with mock.patch("app.ai.ollama.installed_models", return_value=("qwen2.5:7b",)):
+            client = create_interactive_client({})
+            self.assertEqual((client.provider, client.model), ("ollama", "qwen2.5:7b"))
+            with self.assertRaises(AIConfigurationError):
+                create_interactive_client({"SIRIUS_OLLAMA_MODEL": "unknown", "SIRIUS_AI_PROVIDER": "ollama"})
+
+    def test_ollama_model_discovery_and_streaming(self):
+        connection = mock.Mock()
+        connection.getresponse.return_value = Reply(
+            b'{"models":[{"name":"qwen2.5:7b","size":1},{"name":"x-cloud","size":1}]}'
+        )
+        self.assertEqual(installed_models(lambda _: connection), ("qwen2.5:7b",))
+        connection.getresponse.return_value = Reply(
+            b'{"message":{"content":"Hello "},"done":false}\n'
+            b'{"message":{"content":"there."},"done":true}\n'
+        )
+        client = OllamaClient("qwen2.5:7b", connection=lambda _: connection)
+        self.assertEqual(list(client.stream_text("hello")), ["Hello ", "there."])
+        self.assertEqual(connection.request.call_args.args[:2], ("POST", "/api/chat"))
+        connection.close.assert_called()
+
+    def test_explanations_use_single_call_and_keep_followup_context(self):
+        provider = mock.Mock()
+        provider.generate_text.side_effect = ["Machine learning learns patterns.", "It finds patterns in examples."]
+        session = ConversationContext()
+        self.assertIn("learns", handle_command("Explain machine learning.", ai_client=provider, conversation=session))
+        self.assertIn("examples", handle_command("Make it simpler.", ai_client=provider, conversation=session))
+        kwargs = provider.generate_text.call_args.kwargs
+        self.assertIn("Explain machine learning.", kwargs["conversation_history"])
+        self.assertNotIn("Tool catalog", kwargs["system_prompt"])
+        self.assertEqual(provider.generate_text.call_count, 2)
+
+    def test_offline_task_and_reminder_followups_use_session_targets(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "test.db"
+            initialize_database(db)
+            session = ConversationContext()
+            self.assertIn("Added", handle_command("Create a task to study databases.", db, conversation=session))
+            self.assertIn("high priority", handle_command("Make it high priority.", db, conversation=session))
+            now = datetime(2030, 5, 4, 12)
+            reply = local_reply("Remind me to study Python at 7 PM.", db, session, now=now)
+            self.assertIn("7:00 PM", reply)
+            self.assertIn("Which reminder", local_reply("Actually, make that 8 PM.", db, ConversationContext(), now=now))
+            self.assertIn("8:00 PM", local_reply("Actually, make that 8 PM.", db, session, now=now))
+            self.assertEqual(list_reminders(db)[0][2], "2030-05-04T20:00")
+            self.assertIn("study databases", handle_command("What’s pending?".replace("’", "'"), db, conversation=session))

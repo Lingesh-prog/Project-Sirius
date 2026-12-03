@@ -14,13 +14,13 @@ from app.core.context_assembly import assemble_prompt_input
 
 
 DEFAULT_PROVIDER = "gemini"
-DEFAULT_GEMINI_MODEL = "gemini-3.7-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
 
 PROVIDER_ENV_VAR = "SIRIUS_AI_PROVIDER"
 GEMINI_API_KEY_ENV_VAR = "SIRIUS_GEMINI_API_KEY"
 GEMINI_MODEL_ENV_VAR = "SIRIUS_GEMINI_MODEL"
 
-SUPPORTED_PROVIDERS = ("gemini",)
+SUPPORTED_PROVIDERS = ("gemini", "ollama", "auto", "offline")
 
 
 class AIError(Exception):
@@ -55,6 +55,11 @@ class AIClient(ABC):
         """
 
 
+    def stream_text(self, prompt, system_prompt=None, conversation_history=None, relevant_memories=None, *, cancel=None):
+        if cancel is None or not cancel.is_set():
+            yield self.generate_text(prompt, system_prompt, conversation_history, relevant_memories)
+
+
 class GeminiClient(AIClient):
     """Gemini provider built on the official google-genai SDK.
 
@@ -63,6 +68,8 @@ class GeminiClient(AIClient):
     An SDK client can be injected for testing; otherwise it is created
     lazily, which keeps the SDK import isolated in this module.
     """
+
+    provider = "gemini"
 
     def __init__(self, api_key, model=DEFAULT_GEMINI_MODEL, sdk_client=None):
         if not api_key or not str(api_key).strip():
@@ -102,9 +109,45 @@ class GeminiClient(AIClient):
         except AIError:
             raise
         except Exception as error:
-            raise AIProviderError(f"Gemini request failed: {error}") from error
+            raise _gemini_failure(error) from error
 
         return _extract_interaction_text(interaction)
+
+
+    def stream_text(self, prompt, system_prompt=None, conversation_history=None, relevant_memories=None, *, cancel=None):
+        if cancel is not None and cancel.is_set():
+            return
+        request = {"model": self.model, "input": _compose_input(prompt, conversation_history, relevant_memories),
+                   "store": False, "stream": True, "generation_config": {"max_output_tokens": 768}}
+        if system_prompt:
+            request["instructions"] = system_prompt
+        stream = None
+        try:
+            stream = self._sdk_client.interactions.create(**request)
+            for event in stream:
+                if cancel is not None and cancel.is_set():
+                    return
+                kind = getattr(event, "event_type", None)
+                if kind == "step.delta":
+                    delta = getattr(event, "delta", None)
+                    value = getattr(delta, "text", None)
+                    if getattr(delta, "type", "text") == "text" and isinstance(value, str):
+                        yield value
+                elif kind in {"error", "interaction.error"}:
+                    raise AIProviderError("Gemini did not complete the response.")
+        except AIProviderError:
+            raise
+        except Exception as error:
+            raise _gemini_failure(error) from error
+        finally:
+            if hasattr(stream, "close"):
+                stream.close()
+
+
+def _gemini_failure(error):
+    if getattr(error, "code", None) == 429:
+        return AIProviderError("Gemini is rate-limited. Try again shortly.")
+    return AIProviderError("Gemini could not complete the request.")
 
 
 def create_ai_client(environ=None):
@@ -121,7 +164,18 @@ def create_ai_client(environ=None):
             f"Unsupported AI provider '{provider}'. Supported providers: {supported}."
         )
 
+    if provider == "offline":
+        raise AIConfigurationError("Offline mode is selected.")
+    if provider == "ollama" or (provider == "auto" and not environment.get(GEMINI_API_KEY_ENV_VAR, "").strip()):
+        from app.ai.ollama import create_ollama
+        return create_ollama(environment)
     return _create_gemini_client(environment)
+
+
+def create_interactive_client(environ=None):
+    settings = dict(os.environ if environ is None else environ)
+    settings.setdefault(PROVIDER_ENV_VAR, "auto")
+    return create_ai_client(settings)
 
 
 def _create_gemini_client(environment):
@@ -146,15 +200,22 @@ def _create_sdk_client(api_key):
             "Run: pip install -r requirements.txt"
         ) from error
 
-    return genai.Client(api_key=api_key)
+    try:
+        timeout = int(os.environ.get("SIRIUS_GEMINI_TIMEOUT_MS", "20000"))
+    except ValueError:
+        raise AIConfigurationError("Gemini timeout must use milliseconds.") from None
+    if not 1000 <= timeout <= 120000:
+        raise AIConfigurationError("Gemini timeout must be between 1000 and 120000 milliseconds.")
+    return genai.Client(api_key=api_key, http_options=genai.types.HttpOptions(
+        timeout=timeout, retry_options=genai.types.HttpRetryOptions(attempts=2, http_status_codes=[408, 502, 503, 504]),
+    ))
 
 
 def _extract_interaction_text(interaction):
     """Turn an SDK interaction into plain text with clean error handling."""
     status = getattr(interaction, "status", None)
     if status is not None and status != "completed":
-        detail = getattr(interaction, "error", None) or "no error details provided"
-        raise AIProviderError(f"Gemini interaction {status}: {detail}")
+        raise AIProviderError("Gemini interaction failed or did not complete.")
 
     output_text = getattr(interaction, "output_text", None)
     if not output_text or not str(output_text).strip():

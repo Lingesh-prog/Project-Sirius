@@ -10,6 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from app.ai import AIConfigurationError
 from app.application.runtime import Runtime
 from app.application.security import COOKIE, SESSION_SECONDS, Session, csrf_matches
 from app.tools.memory import service as memory
@@ -62,6 +63,11 @@ class Research(Input):
     mode: Literal["search", "read", "research"]
     topic: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2048)]
     limit: int = Field(default=5, ge=1, le=8)
+
+
+class Intelligence(Input):
+    provider: Literal["auto", "gemini", "ollama", "offline"]
+    model: str | None = Field(default=None, max_length=120)
 
 
 class Settings(Input):
@@ -279,9 +285,21 @@ def create_app(runtime=None, *, port=8765):
         if not session.lock.acquire(blocking=False):
             raise HTTPException(409, "SIRIUS is processing another request in this session.")
         try:
-            return runtime.research.run(values.mode, values.topic, runtime.ai, limit=values.limit).as_dict()
+            return runtime.research.run(values.mode, values.topic, runtime.active_ai(session), limit=values.limit).as_dict()
         finally:
             session.lock.release()
+
+    @app.get("/api/intelligence")
+    def intelligence(session: LocalSession):
+        return runtime.intelligence(session)
+
+    @app.put("/api/intelligence")
+    def select_intelligence(values: Intelligence, session: LocalSession):
+        with session.lock:
+            try:
+                return runtime.select_intelligence(session, values.provider, values.model)
+            except AIConfigurationError:
+                raise HTTPException(422, "That provider is unavailable. Check your local model or backend API configuration.") from None
 
     @app.get("/api/settings")
     def settings(session: LocalSession):

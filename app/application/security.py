@@ -23,6 +23,8 @@ class Session:
     requests: deque = field(default_factory=deque)
     lock: Lock = field(default_factory=Lock)
     voice: object = None
+    ai_selection: str | None = None
+    ai_client: object = None
     voice_lock: Lock = field(default_factory=Lock)
 
 

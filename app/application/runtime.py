@@ -4,7 +4,9 @@ from collections import deque
 from dataclasses import replace
 from threading import Lock
 
-from app.ai import AIConfigurationError, create_ai_client
+from app.ai import AIConfigurationError
+from app.ai.client import create_ai_client, create_interactive_client
+from app.ai.ollama import installed_models
 from app.application.security import SessionStore
 from app.core.assistant import handle_command
 from app.core.lifecycle import AssistantLifecycle
@@ -36,7 +38,7 @@ class Runtime:
             self.ai = self._ai_option
         else:
             try:
-                self.ai = create_ai_client()
+                self.ai = create_interactive_client()
             except AIConfigurationError:
                 self.ai = None
         self.lifecycle.start()
@@ -50,12 +52,38 @@ class Runtime:
     def _notified(self, reminder):
         self.delivery.appendleft({"id": reminder[0], "text": reminder[1], "scheduled": reminder[2]})
 
+    def active_ai(self, session):
+        return self.ai if session.ai_selection is None else session.ai_client
+
+    def intelligence(self, session):
+        try:
+            models, ollama = installed_models(), True
+        except AIConfigurationError:
+            models, ollama = (), False
+        from os import environ
+        active = self.active_ai(session)
+        return {"selection": session.ai_selection or "auto", "active": getattr(active, "provider", "configured") if active else "offline",
+                "model": getattr(active, "model", None), "ollama_reachable": ollama, "models": models,
+                "gemini_key_configured": bool(environ.get("SIRIUS_GEMINI_API_KEY", "").strip())}
+
+    def select_intelligence(self, session, provider, model):
+        from os import environ
+        config = dict(environ)
+        config["SIRIUS_AI_PROVIDER"] = provider
+        if provider == "ollama" and model:
+            config["SIRIUS_OLLAMA_MODEL"] = model
+        client = None if provider == "offline" else create_ai_client(config)
+        session.ai_client, session.ai_selection = client, provider
+        if session.voice is not None:
+            session.voice.ai_client = client if session.voice.config.allow_ai else None
+        return self.intelligence(session)
+
     def voice(self, session):
         with session.voice_lock:
             if session.voice is None:
                 try:
                     session.voice = self.voice_factory(
-                        conversation=session.conversation, ai_client=self.ai, database_path=self.database,
+                        conversation=session.conversation, ai_client=self.active_ai(session), database_path=self.database,
                     )
                 except VoiceError:
                     return None
@@ -66,7 +94,8 @@ class Runtime:
         actions = session.conversation.actions
         devices = voice.capabilities() if voice else {}
         return {
-            "ai": self.ai is not None,
+            "ai": self.active_ai(session) is not None,
+            "ai_provider": getattr(self.active_ai(session), "provider", None),
             "web": self.research.status(),
             "desktop": {"status": desktop.capability_status(), "enabled": actions.desktop_enabled,
                         "target": actions.desktop_target.title if actions.desktop_target else None},
@@ -82,7 +111,7 @@ class Runtime:
     def command(self, session, text):
         research = []
         response = handle_command(
-            text, database_path=self.database, ai_client=self.ai, conversation=session.conversation,
+            text, database_path=self.database, ai_client=self.active_ai(session), conversation=session.conversation,
             research=self.research, research_results=research,
         )
         proposal = session.conversation.actions.pending()

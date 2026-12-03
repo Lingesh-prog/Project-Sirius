@@ -149,8 +149,8 @@ async function refreshCaps() {
   $("search-provider").textContent = web;
   $("overview-heading").textContent = "SIRIUS is ready";
   $("greeting").textContent = caps.ai
-    ? "Local services are ready. Gemini is configured."
-    : "Local services are ready. Gemini is unavailable.";
+    ? "Local services are ready. Intelligence: " + (caps.ai_provider || "configured") + "."
+    : "Local services are ready. General conversation needs a configured provider.";
   $("desktop-status").textContent = caps.desktop.status + " · " + (caps.desktop.enabled ? "Enabled" : "Off") +
     (caps.desktop.target ? " · " + caps.desktop.target : "");
   $("desktop-toggle").textContent = caps.desktop.enabled ? "Disable desktop access" : "Enable desktop access";

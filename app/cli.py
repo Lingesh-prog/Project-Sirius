@@ -1,6 +1,7 @@
 """Terminal interface for the Sirius Focus task tool."""
 
-from app.ai import AIConfigurationError, create_ai_client
+from app.ai import AIConfigurationError
+from app.ai.client import create_interactive_client
 from app.core.assistant import format_tasks, handle_command
 from app.core.conversation import ConversationContext
 from app.tools.tasks.service import add_task, complete_task, get_tasks
@@ -11,7 +12,7 @@ from app.voice.service import VoiceSession, VoiceState
 def _create_optional_ai_client():
     """Return an AI client when configured, or None when AI stays disabled."""
     try:
-        return create_ai_client()
+        return create_interactive_client()
     except AIConfigurationError:
         return None
 

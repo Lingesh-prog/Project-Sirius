@@ -28,4 +28,8 @@ ASGI startup was 120.4 ms after imports. Run `.\.venv\Scripts\python.exe -B -m b
 - Research makes bounded public reads and a separate synthesis request when configured.
 - Desktop controls use session opt-in, target checks, tool validation and single-use authorization.
 
-Next checkpoint is R1.1 provider routing. Preserve offline commands, session approval, and the existing release tag.
+R1.0 was committed as `49bd7b4`. The host has 15.3 GiB usable RAM. In a sequence of one synthetic streaming request per installed model, `qwen2.5:7b` returned first text at 20.621 s and completed at 25.207 s with a 17.183 s load. Immediately afterward, `qwen2.5:7b-16k` returned first text at 0.257 s and completed at 3.480 s with a 0.033 s load. The second request benefited from a warm model process or shared weights, so the two measurements do not establish a model speed ranking.
+
+## R1.1 intelligence
+
+The app can discover installed Ollama models over loopback. The default uses a configured Gemini key or an installed local Qwen model. No model is downloaded or started at app startup. Gemini uses the officially documented `gemini-3.8-flash` default, with an optional model override. General explanations use a single provider call without tools, and other turns retain the bounded agent. Common offline agenda and reminder turns use deterministic services. Next is streaming and cancellation.

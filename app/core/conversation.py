@@ -32,6 +32,8 @@ class ConversationContext:
 
         self._messages = deque(maxlen=max_messages)
         self.actions = ActionSession()
+        self.last_task = None
+        self.last_reminder = None
 
     def __len__(self):
         return len(self._messages)
@@ -66,6 +68,8 @@ class ConversationContext:
     def clear(self):
         """Forget every message (e.g. when the user starts a new topic)."""
         self._messages.clear()
+        self.last_task = None
+        self.last_reminder = None
 
     def _append(self, role, text):
         if not isinstance(text, str) or not text.strip():
