@@ -16,6 +16,7 @@ from app.tools.memory import service as memory_service
 
 MAX_MEMORY_CONTEXT_MEMORIES = 3
 MIN_QUERY_TOKEN_LENGTH = 4
+MAX_LOOKUP_TOKENS = 12
 
 _TOKEN_PATTERN = re.compile(r"[a-z0-9]+")
 
@@ -28,7 +29,7 @@ def collect_relevant_memories(request_text, database_path=None):
     many tokens they match, then by key. Requests without usable tokens
     (for example very short inputs) perform no memory search at all.
     """
-    tokens = list(dict.fromkeys(_request_tokens(request_text)))
+    tokens = list(dict.fromkeys(_request_tokens(request_text)))[:MAX_LOOKUP_TOKENS]
     if not tokens:
         return []
 

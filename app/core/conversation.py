@@ -32,6 +32,7 @@ class ConversationContext:
 
         self._messages = deque(maxlen=max_messages)
         self.actions = ActionSession()
+        self.personality = None
         self.last_task = None
         self.last_reminder = None
 

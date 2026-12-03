@@ -54,13 +54,19 @@ TOOL_CALLING_SYSTEM_PROMPT = (
 )
 
 
-def build_tool_system_prompt(tool_catalog, today=None):
-    """Return the system prompt that turns user text into tool requests."""
+def personality_instruction(style=None):
     from os import environ
 
-    style = environ.get("SIRIUS_PERSONALITY", "calm").strip().lower()
-    voice = "Use direct, brief phrasing." if style == "direct" else "Use calm, professional and concise phrasing."
-    prompt = TOOL_CALLING_SYSTEM_PROMPT + "\nYou are SIRIUS. " + voice
+    style = style or environ.get("SIRIUS_PERSONALITY", "calm").strip().lower()
+    return {
+        "direct": "Use direct, brief phrasing. Offer more detail on request.",
+        "warm": "Use warm, natural phrasing and occasional light wit when appropriate.",
+    }.get(style, "Use calm, professional and concise phrasing. Avoid repetitive greetings.")
+
+
+def build_tool_system_prompt(tool_catalog, today=None, style=None):
+    """Return the system prompt that turns user text into tool requests."""
+    prompt = TOOL_CALLING_SYSTEM_PROMPT + "\nYou are SIRIUS. " + personality_instruction(style)
     if today:
         prompt = f"{prompt}\nCurrent date: {today}"
 

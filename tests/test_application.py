@@ -162,6 +162,22 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.cookie, self.csrf = first
         self.assertEqual((await self.call("/api/authorization"))[2]["authorization"], pending)
 
+    async def test_browser_history_is_opt_in_and_can_be_cleared(self):
+        await self.pair()
+        session = self.runtime.sessions.authenticate(self.cookie.split("=", 1)[1])
+        self.assertIsNone(self.runtime.history_store.load(session.profile))
+        await self.call("/api/settings", "PUT", {"persist_history": True, "personality": "direct"})
+        await self.call("/api/command", "POST", {"text": "add task Synthetic conversation"})
+        await self.call("/api/command", "POST", {"text": "confirm example-secret"})
+        saved = self.runtime.history_store.load(session.profile)
+        self.assertIn("Synthetic conversation", str(saved))
+        self.assertNotIn("example-secret", str(saved))
+        self.assertEqual(session.conversation.personality, "direct")
+        await self.call("/api/conversation/clear", "POST")
+        self.assertEqual(self.runtime.history_store.load(session.profile), [])
+        await self.call("/api/settings", "PUT", {"persist_history": False})
+        self.assertIsNone(self.runtime.history_store.load(session.profile))
+
     async def test_stream_authentication_and_complete_final_response(self):
         route = "/api/command/stream"
         self.assertEqual((await self.call(route, "POST", {"text": "list tasks"}))[0], 401)

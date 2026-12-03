@@ -50,6 +50,11 @@ def initialize_database(database_path=None):
                 updated_at TEXT NOT NULL
             )
         """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS interaction_history (
+                profile TEXT PRIMARY KEY, transcript TEXT NOT NULL
+            )
+        """)
         connection.commit()
     finally:
         connection.close()

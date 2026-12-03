@@ -7,6 +7,7 @@ from threading import Lock
 from app.ai import AIConfigurationError
 from app.ai.client import create_ai_client, create_interactive_client
 from app.ai.ollama import installed_models
+from app.application.history import InteractionHistory
 from app.application.security import SessionStore
 from app.core.assistant import handle_command
 from app.core.lifecycle import AssistantLifecycle
@@ -30,6 +31,8 @@ class Runtime:
         self.delivery = deque(maxlen=40)
         self.lifecycle = AssistantLifecycle(database, self._notified)
         self.database = self.lifecycle.database
+        self.history_store = InteractionHistory(self.database)
+        self.history = InteractionHistory(self.database)
         self.ready = False
         self.voice_slot = Lock()
 
@@ -108,6 +111,45 @@ class Runtime:
             "mobile": "Loopback only; remote pairing is unavailable.",
         }
 
+    def save_context(self, session):
+        if session.persist_history:
+            self.history.save(session.profile, session.conversation)
+
+    def restore_context(self, session):
+        messages = self.history.load(session.profile)
+        if messages is None:
+            return
+        session.persist_history = True
+        for role, text in messages:
+            add = session.conversation.add_user_message if role == "user" else session.conversation.add_assistant_message
+            add(text)
+            session.history.append({"role": role, "text": text})
+
+    def set_history(self, session, enabled):
+        session.persist_history = enabled
+        if enabled:
+            self.save_context(session)
+        else:
+            self.history.remove(session.profile)
+
+    def restore_history(self, session):
+        records = self.history_store.load(session.profile)
+        if records is None:
+            return
+        session.persist_history = True
+        for role, value in records:
+            if role == "user":
+                session.conversation.add_user_message(value)
+            else:
+                session.conversation.add_assistant_message(value)
+            session.history.append({"role": role, "text": value})
+
+    def clear_history(self, session):
+        session.history.clear()
+        session.conversation.clear()
+        session.conversation.actions.cancel()
+        self.save_context(session)
+
     def command(self, session, text, *, on_delta=None, cancel=None, on_status=None):
         research = []
         response = handle_command(
@@ -125,9 +167,12 @@ class Runtime:
             result.update(text=web["text"], status=web["status"], sources=web["sources"], analysis=web["analysis"])
         if cancel is not None and cancel.is_set():
             return result
+        if text.split(maxsplit=1)[0].casefold() == "confirm":
+            return result
         session.history.append({"role": "user", "text": text})
         session.history.append({"role": "assistant", "text": result["text"], "sources": result["sources"],
                                 "analysis": result.get("analysis")})
+        self.save_context(session)
         return result
 
     def voice_config(self, session, update=None):
@@ -155,6 +200,6 @@ class Runtime:
 def _command_status(text):
     if text.startswith("AI assistant is unavailable"):
         return "unavailable"
-    if text.startswith(("Unknown command.", "SIRIUS could not", "That request is not supported", "I could not process")):
+    if text.startswith(("Unknown command", "SIRIUS could not", "That request is not supported", "I could not process")):
         return "error"
     return "ok"

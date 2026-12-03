@@ -1,5 +1,6 @@
 """Single-user loopback authentication and bounded session state."""
 
+import hashlib
 import secrets
 import time
 from collections import deque
@@ -28,6 +29,8 @@ class Session:
     voice_lock: Lock = field(default_factory=Lock)
     stream_lock: Lock = field(default_factory=Lock)
     stream_cancel: object = None
+    profile: str = ""
+    persist_history: bool = False
 
 
 class SessionStore:
@@ -57,7 +60,7 @@ class SessionStore:
                 raise PermissionError("Too many local sessions. Sign out or restart SIRIUS.")
             self._pairing = None
             token = secrets.token_urlsafe(32)
-            session = Session(secrets.token_urlsafe(24), now + SESSION_SECONDS)
+            session = Session(secrets.token_urlsafe(24), now + SESSION_SECONDS, profile=profile_for(token))
             self._sessions[token] = session
             return token, session
 
@@ -90,6 +93,10 @@ class SessionStore:
             tokens = tuple(self._sessions)
         for token in tokens:
             self.revoke(token)
+
+
+def profile_for(token):
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def csrf_matches(expected, supplied):

@@ -82,6 +82,8 @@ class Settings(Input):
     silence: float | None = Field(default=None, ge=0.35, le=2)
     speak_content: bool | None = None
     allow_ai: bool | None = None
+    persist_history: bool | None = None
+    personality: Literal["calm", "direct", "warm"] | None = None
 
 
 def _failure(message, code):
@@ -202,6 +204,12 @@ def create_app(runtime=None, *, port=8765):
         with session.lock:
             return list(session.history)
 
+    @app.post("/api/conversation/clear")
+    def clear_conversation(session: LocalSession):
+        with session.lock:
+            runtime.clear_history(session)
+        return {"status": "cleared"}
+
     @app.post("/api/command")
     def command(values: Command, session: LocalSession):
         with session.lock:
@@ -319,7 +327,8 @@ def create_app(runtime=None, *, port=8765):
 
     @app.get("/api/settings")
     def settings(session: LocalSession):
-        return {"voice": runtime.voice_config(session), "capabilities": runtime.capabilities(session)}
+        return {"voice": runtime.voice_config(session), "capabilities": runtime.capabilities(session),
+                "persist_history": session.persist_history, "personality": session.conversation.personality}
 
     @app.put("/api/settings")
     def save_settings(values: Settings, session: LocalSession):
@@ -327,6 +336,10 @@ def create_app(runtime=None, *, port=8765):
         with session.lock:
             if "memory_sharing" in updates:
                 session.conversation.actions.share_memory = bool(updates.pop("memory_sharing"))
+            if "persist_history" in updates:
+                runtime.set_history(session, bool(updates.pop("persist_history")))
+            if "personality" in updates:
+                session.conversation.personality = updates.pop("personality")
             voice_updates = {key: value for key, value in updates.items() if value is not None or key in {"voice_name", "microphone"}}
             return {"voice": runtime.voice_config(session, voice_updates),
                     "memory_sharing": session.conversation.actions.share_memory}
@@ -370,6 +383,7 @@ def create_app(runtime=None, *, port=8765):
                 pending = session.conversation.actions.pending()
                 text = pending["summary"] if pending and pending["token"] in answer.text else answer.text
                 session.history.append({"role": "assistant", "text": text})
+                runtime.save_context(session)
                 return {"text": text, "feedback": answer.feedback, "authorization": pending}
         finally:
             runtime.voice_slot.release()
