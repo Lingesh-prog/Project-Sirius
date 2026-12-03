@@ -66,16 +66,18 @@ class Runtime:
         from os import environ
         active = self.active_ai(session)
         return {"selection": session.ai_selection or "auto", "active": getattr(active, "provider", "configured") if active else "offline",
-                "model": getattr(active, "model", None), "ollama_reachable": ollama, "models": models,
+                "model": getattr(active, "model", None), "keep_alive": getattr(active, "keep_alive", None), "ollama_reachable": ollama, "models": models,
                 "gemini_key_configured": bool(environ.get("SIRIUS_GEMINI_API_KEY", "").strip())
                 or getattr(active, "provider", None) == "gemini"}
 
-    def select_intelligence(self, session, provider, model, gemini_model=None, gemini_key=None):
+    def select_intelligence(self, session, provider, model, gemini_model=None, gemini_key=None, keep_alive=None):
         from os import environ
         config = dict(environ)
         config["SIRIUS_AI_PROVIDER"] = provider
         if provider == "ollama" and model:
             config["SIRIUS_OLLAMA_MODEL"] = model
+        if keep_alive is not None and provider in {"ollama", "auto"}:
+            config["SIRIUS_OLLAMA_KEEP_ALIVE_SECONDS"] = str(keep_alive)
         if provider == "gemini":
             if gemini_model:
                 config["SIRIUS_GEMINI_MODEL"] = gemini_model

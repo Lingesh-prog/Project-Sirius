@@ -453,6 +453,8 @@ async function settings() {
   choice.provider.value = intelligence.selection;
   choice.model.replaceChildren(new Option("Automatic model", ""), ...intelligence.models.map(model => new Option(model, model)));
   if (intelligence.active === "ollama") choice.model.value = intelligence.model;
+  choice.keep_alive.value = intelligence.keep_alive ?? "";
+  $("warm-provider").disabled = intelligence.active !== "ollama" || !intelligence.keep_alive;
   $("intelligence-status").textContent = (intelligence.active === "offline" ? "Offline tools active." : "Active: " + intelligence.active + (intelligence.model ? " · " + intelligence.model : "") + ".")
     + (intelligence.ollama_reachable ? " Ollama is reachable locally." : " Ollama is unavailable.")
     + (intelligence.gemini_key_configured ? " Gemini key is configured." : " Gemini key is unset.");
@@ -628,15 +630,29 @@ $("stop-preview").addEventListener("click", () => {
 $("intelligence-form").addEventListener("submit", async event => {
   event.preventDefault();
   try {
-    const settings = Object.fromEntries(new FormData(event.target));
-    settings.gemini_model = settings.gemini_model.trim() || null;
-    settings.gemini_key = settings.gemini_key.trim() || null;
+    const config = Object.fromEntries(new FormData(event.target));
+    config.gemini_model = config.gemini_model.trim() || null;
+    config.gemini_key = config.gemini_key.trim() || null;
+    config.keep_alive = config.keep_alive === "" ? null : Number(config.keep_alive);
     event.target.elements.gemini_key.value = "";
-    await api("/api/intelligence", "PUT", settings);
+    await api("/api/intelligence", "PUT", config);
     await settings();
     feedback("Intelligence settings updated.");
   } catch (error) {
     feedback(error.message, true);
+  }
+});
+$("warm-provider").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  feedback("Loading the selected local model…");
+  try {
+    const result = await api("/api/intelligence/warm", "POST");
+    feedback(result.text);
+  } catch (error) {
+    feedback(error.message, true);
+  } finally {
+    button.disabled = false;
   }
 });
 $("test-provider").addEventListener("click", async () => {

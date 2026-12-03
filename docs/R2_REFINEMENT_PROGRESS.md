@@ -4,4 +4,10 @@ Starting point is v0.5.1 at `720605a`, with a clean tree. On this Windows host, 
 
 ## R2.1 reference investigation
 
-Verified KenKaiii/Roamies against its source and upstream documentation. The [comparison](R2_REFERENCE_ANALYSIS.md) records the architectural patterns and AGPL licensing. R2 will retain SIRIUS authentication, backend and scheduler, with an independent desktop host. Resume at R2.2 Ollama residency and latency.
+Verified KenKaiii/Roamies against its source and upstream documentation. The [comparison](R2_REFERENCE_ANALYSIS.md) records the architectural patterns and AGPL licensing. R2 will retain SIRIUS authentication, backend and scheduler, with an independent desktop host. R2.1 checkpoint `ed6ec62`.
+
+## R2.2 local intelligence
+
+Automatic selection uses loopback Ollama only. Gemini remains an explicit selection and its `gemini-3.8-flash` identifier was checked in the official model reference. The session settings offer a manual, prompt-free warm-up and a 0–600 second keep-alive setting with a 120-second default. Warm-up and generation share a context size. Offline tools remain available independently of providers.
+
+The installed 7B and 16k variants both produced coherent one-sentence explanations. Both wrapped requested raw JSON in code fences, so this narrow probe does not establish tool reliability. Without matching warm-up context, Ollama reported 4,096 and 16,384 context and 5.07 GB and 5.96 GB resident memory, respectively, with zero VRAM. Cold warm-up calls took 15.852 and 15.274 seconds, and the first subsequent mismatched-context requests took about 18 seconds to first text. Second requests took 1.893 and 1.666 seconds to first text and 4.753 and 4.583 seconds total. The warm-up request now sets the same bounded context as chat. Qwen2.5 7B remains the default. No alternate weights were downloaded. The complete suite passed 512 tests. Resume at R2.3 desktop host.

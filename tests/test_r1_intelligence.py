@@ -1,6 +1,7 @@
 """Local intelligence, provider selection and conservative intent regressions."""
 
 import io
+import json
 import tempfile
 import unittest
 from datetime import datetime
@@ -30,10 +31,23 @@ class IntelligenceTests(unittest.TestCase):
 
     def test_auto_selects_only_installed_local_model(self):
         with mock.patch("app.ai.ollama.installed_models", return_value=("qwen2.5:7b",)):
-            client = create_interactive_client({})
+            client = create_interactive_client({"SIRIUS_GEMINI_API_KEY": "unused-cloud-key"})
             self.assertEqual((client.provider, client.model), ("ollama", "qwen2.5:7b"))
             with self.assertRaises(AIConfigurationError):
                 create_interactive_client({"SIRIUS_OLLAMA_MODEL": "unknown", "SIRIUS_AI_PROVIDER": "ollama"})
+
+    def test_warm_up_sends_no_prompt_and_bounds_residency(self):
+        connection = mock.Mock()
+        connection.getresponse.return_value = Reply(b'{"done":true}')
+        client = OllamaClient("qwen2.5:7b", keep_alive=30, connection=lambda _: connection)
+        client.warm_up()
+        self.assertEqual(connection.request.call_args.args[:2], ("POST", "/api/generate"))
+        self.assertEqual(json.loads(connection.request.call_args.args[2]),
+                         {"model": "qwen2.5:7b", "keep_alive": 30, "stream": False, "options": {"num_ctx": 3072}})
+        with self.assertRaises(ValueError):
+            OllamaClient("qwen2.5:7b", keep_alive=601)
+        with self.assertRaises(AIConfigurationError):
+            OllamaClient("qwen2.5:7b", keep_alive=0).warm_up()
 
     def test_ollama_model_discovery_and_streaming(self):
         connection = mock.Mock()
@@ -48,6 +62,7 @@ class IntelligenceTests(unittest.TestCase):
         client = OllamaClient("qwen2.5:7b", connection=lambda _: connection)
         self.assertEqual(list(client.stream_text("hello")), ["Hello ", "there."])
         self.assertEqual(connection.request.call_args.args[:2], ("POST", "/api/chat"))
+        self.assertEqual(json.loads(connection.request.call_args.args[2])["keep_alive"], 120)
         connection.close.assert_called()
 
     def test_explanations_use_single_call_and_keep_followup_context(self):

@@ -23,10 +23,11 @@ SIRIUS reads the current process environment. A .env file is a reference for val
 and is never loaded automatically. Export any desired settings in your shell.
 Set `SIRIUS_GEMINI_API_KEY` using your local secret manager and optionally set
 `$env:SIRIUS_GEMINI_MODEL` to override `gemini-3.8-flash`. Interactive startup
-uses `SIRIUS_AI_PROVIDER=auto` by default. It uses a configured Gemini key or
-looks for an installed Qwen model through the local Ollama service. Set
-`SIRIUS_OLLAMA_MODEL` to choose an installed model. No model is downloaded
-or loaded during startup.
+uses `SIRIUS_AI_PROVIDER=auto` by default and looks for an installed Qwen
+model through the local Ollama service. Select Gemini explicitly to use cloud
+intelligence. Set `SIRIUS_OLLAMA_MODEL` to choose an installed model. Settings
+can warm the chosen local model on demand. Keep-alive is limited to 0–600
+seconds, with a 120-second default. Startup leaves large models unloaded.
 
 ## Start a conversation
 

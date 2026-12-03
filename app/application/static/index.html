@@ -108,12 +108,13 @@
         <article class="panel settings-info"><h2>Diagnostics</h2><p id="diagnostics">Checking availability…</p><p id="mobile-status"></p><p>Provider credentials are configured in the launch environment.</p><div class="form-actions"><button id="remember-browser" class="secondary" type="button">Remember this browser for 7 days</button></div></article>
         <form id="intelligence-form" class="panel record-form">
           <h2>Intelligence</h2>
-          <label>Provider<select name="provider"><option value="auto">Automatic</option><option value="ollama">Local Ollama</option><option value="gemini">Gemini</option><option value="offline">Offline tools only</option></select></label>
+          <label>Provider<select name="provider"><option value="auto">Automatic (local only)</option><option value="ollama">Local Ollama</option><option value="gemini">Gemini</option><option value="offline">Offline tools only</option></select></label>
           <label>Installed model<select name="model"><option value="">Automatic model</option></select></label>
+          <label>Local keep-alive (seconds)<input name="keep_alive" type="number" min="0" max="600" placeholder="120"></label>
           <label>Gemini model override<input name="gemini_model" placeholder="gemini-3.8-flash" maxlength="120"></label>
           <label>Gemini key for this session<input name="gemini_key" type="password" autocomplete="off" maxlength="300" placeholder="Optional"></label>
           <p id="intelligence-status" class="subtle"></p>
-          <div class="form-actions"><button class="primary" type="submit">Apply provider</button><button id="test-provider" class="secondary" type="button">Test connection</button><a class="text-button" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini key setup</a></div>
+          <div class="form-actions"><button class="primary" type="submit">Apply provider</button><button id="warm-provider" class="secondary" type="button">Warm local model</button><button id="test-provider" class="secondary" type="button">Test connection</button><a class="text-button" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini key setup</a></div>
         </form>
         <form id="settings-form" class="panel record-form">
           <h2>Voice and privacy</h2>

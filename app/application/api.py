@@ -11,6 +11,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
 from app.ai import AIConfigurationError
+from app.ai.client import AIProviderError
+from app.ai.ollama import OllamaClient
 from app.application.runtime import Runtime
 from app.application.security import COOKIE, SESSION_SECONDS, TRUST_SECONDS, Session, csrf_matches
 from app.application.streaming import command_stream
@@ -77,6 +79,7 @@ class Research(Input):
 class Intelligence(Input):
     provider: Literal["auto", "gemini", "ollama", "offline"]
     model: str | None = Field(default=None, max_length=120)
+    keep_alive: int | None = Field(default=None, ge=0, le=600)
     gemini_model: str | None = Field(default=None, max_length=120, pattern=r"^[a-z0-9.-]+$")
     gemini_key: SecretStr | None = Field(default=None, max_length=300)
 
@@ -343,9 +346,25 @@ def create_app(runtime=None, *, port=8765):
                 key = values.gemini_key.get_secret_value() if values.gemini_key is not None else None
                 if key and values.provider != "gemini":
                     raise HTTPException(422, "Select Gemini before supplying a key.")
-                return runtime.select_intelligence(session, values.provider, values.model, values.gemini_model, key)
+                return runtime.select_intelligence(session, values.provider, values.model, values.gemini_model,
+                                                   key, values.keep_alive)
             except AIConfigurationError:
                 raise HTTPException(422, "That provider is unavailable. Check your local model or backend API configuration.") from None
+
+    @app.post("/api/intelligence/warm")
+    def warm_intelligence(session: LocalSession):
+        if not session.lock.acquire(blocking=False):
+            raise HTTPException(409, "A command is already running.")
+        try:
+            client = runtime.active_ai(session)
+            if not isinstance(client, OllamaClient):
+                raise HTTPException(409, "Select a local Ollama model before warming it.")
+            client.warm_up()
+        except (AIConfigurationError, AIProviderError) as error:
+            raise HTTPException(422, str(error)) from None
+        finally:
+            session.lock.release()
+        return {"ok": True, "text": "The selected local model is loaded."}
 
     @app.post("/api/intelligence/test")
     def test_intelligence(session: LocalSession):

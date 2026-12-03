@@ -170,7 +170,7 @@ def create_ai_client(environ=None):
 
     if provider == "offline":
         raise AIConfigurationError("Offline mode is selected.")
-    if provider == "ollama" or (provider == "auto" and not environment.get(GEMINI_API_KEY_ENV_VAR, "").strip()):
+    if provider in {"ollama", "auto"}:
         from app.ai.ollama import create_ollama
         return create_ollama(environment)
     return _create_gemini_client(environment)
