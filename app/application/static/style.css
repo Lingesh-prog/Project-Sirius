@@ -142,5 +142,29 @@ dialog form{display:grid;gap:11px;margin:18px 0 8px}
 @media(max-width:760px){.assistant-grid{grid-template-columns:1fr}.assistant-heading{margin-top:26px}
 .assistant-chat{min-height:0;padding:15px}.assistant-chat .messages{min-height:220px;max-height:360px}
 .chat-empty{margin:50px 0 22px}.assistant-rail{gap:12px}}
+.companion{min-width:0}
+.companion-bar{display:flex;position:sticky;top:0;z-index:4;align-items:center;gap:4px;
+  padding:6px 8px;border-bottom:1px solid var(--border);background:#101b2c}
+.companion-bar button{font-size:.8rem;min-height:32px;padding:4px 8px}
+.companion-bar button[aria-pressed="true"]{border-color:var(--cyan);color:var(--cyan)}
+.companion-title{flex:1;padding:8px;font-weight:720;letter-spacing:.16em;cursor:move}
+.companion-panel .sidebar,.companion-panel .assistant-heading,.companion-panel .assistant-details,
+.companion-panel .assistant-rail>article+article,.companion-panel .orb-stage,
+.companion-panel .quick-actions,.companion-panel .assistant-chat [data-jump]{display:none}
+.companion-panel .layout,.companion-panel .assistant-grid{display:block}
+.companion-panel main{padding:10px 12px 24px}
+.companion-panel .top{padding:4px 4px 10px;margin-bottom:10px}
+.companion-panel .assistant-chat{min-height:0;margin-bottom:10px;padding:12px}
+.companion-panel .assistant-chat .messages{min-height:8rem;max-height:33vh}
+.companion-panel .voice-panel{padding:10px 12px}
+.companion-panel .voice-controls{gap:5px}
+.companion-panel .voice-controls button{font-size:.8rem;padding:6px 9px}
+.companion-panel .voice-panel .subtle{font-size:.8rem}
+.companion-panel .command-form{gap:6px}
+.companion-panel .chat-empty{margin:25px 0}
+.companion-dock{display:grid;justify-items:center;gap:2px;padding:4px;color:var(--muted);font-size:.72rem}
+.companion-grip{width:100%;height:14px;cursor:move;background:#112239;border-radius:5px}
+.companion-dock button{padding:0;border:0;background:#080e1b;border-radius:50%}
+.companion-dock img{display:block;width:76px;height:76px;border-radius:50%}
 .mic-level{display:block;width:min(55%,200px);height:10px;margin:12px auto 0;accent-color:var(--cyan)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}

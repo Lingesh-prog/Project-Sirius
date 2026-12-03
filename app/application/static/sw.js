@@ -1,4 +1,4 @@
-const CACHE = "sirius-shell-r1";
+const CACHE = "sirius-shell-r2";
 const STATIC = ["/", "/assets/style.css", "/assets/app.js", "/assets/manifest.webmanifest", "/assets/icon-192.png", "/assets/icon-512.png"];
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(STATIC))));
 self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(

@@ -477,6 +477,7 @@ function setVoice(state, level = 0) {
   $("microphone-level").value = level;
   $("voice-panel").dataset.state = state;
   $("voice-state").textContent = (state || "idle").toUpperCase();
+  $("companion-status").textContent = state === "idle" ? "Ready" : state;
   $("local-mode").textContent = state && state !== "idle" ? state.toUpperCase() : "LOCAL SESSION";
 }
 
@@ -779,5 +780,47 @@ setInterval(() => {
     if (view === "overview") return refreshOverview();
   }).catch(() => connection(false, "Local backend unavailable"));
 }, 30000);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+function companionMode() {
+  const controls = window.pywebview.api;
+  let layout = "panel";
+  document.body.classList.add("companion", "companion-panel");
+  $("companion-bar").hidden = false;
+  $("companion-dashboard").hidden = false;
+  controls.pinned().then(value => $("companion-pin").setAttribute("aria-pressed", String(value)));
+
+  function changeLayout(next) {
+    layout = next;
+    document.body.classList.toggle("companion-panel", next !== "full");
+    $("companion-bar").hidden = next === "orb";
+    $("companion-orb").hidden = next !== "orb";
+    $("workspace").hidden = next === "orb";
+    $("companion-layout").textContent = next === "full" ? "Panel" : "Full";
+    if (next === "orb") stopVoiceSession();
+    controls.layout(next);
+  }
+
+  $("companion-pin").addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.setAttribute("aria-pressed", String(await controls.pin()));
+  });
+  $("companion-collapse").addEventListener("click", () => changeLayout("orb"));
+  $("companion-expand").addEventListener("click", () => changeLayout("panel"));
+  $("companion-layout").addEventListener("click", () => changeLayout(layout === "full" ? "panel" : "full"));
+  $("companion-minimize").addEventListener("click", () => {
+    stopVoiceSession();
+    controls.minimize();
+  });
+  $("companion-dashboard").addEventListener("click", () => changeLayout("full"));
+  $("companion-exit").addEventListener("click", async () => {
+    stopVoiceSession();
+    if (voiceRunning && csrf) await api("/api/voice/cancel", "POST").catch(() => {});
+    controls.close();
+  });
+}
+
+if (new URLSearchParams(location.search).get("companion") === "1") {
+  window.addEventListener("pywebviewready", companionMode, {once: true});
+} else if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
 start();

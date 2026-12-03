@@ -1,0 +1,2 @@
+# Optional Windows desktop host. Uses the installed Edge WebView2 Runtime.
+pywebview==6.2.1; sys_platform == "win32"

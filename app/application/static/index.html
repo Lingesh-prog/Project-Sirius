@@ -12,6 +12,19 @@
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
+  <header id="companion-bar" class="companion-bar" hidden>
+    <div class="pywebview-drag-region companion-title">SIRIUS</div>
+    <button id="companion-pin" type="button" aria-pressed="false">Pin</button>
+    <button id="companion-layout" type="button">Full</button>
+    <button id="companion-collapse" type="button">Orb</button>
+    <button id="companion-minimize" type="button" aria-label="Minimize">−</button>
+    <button id="companion-exit" type="button" aria-label="Exit">×</button>
+  </header>
+  <div id="companion-orb" class="companion-dock" hidden>
+    <div class="pywebview-drag-region companion-grip" title="Drag to move"></div>
+    <button id="companion-expand" type="button" aria-label="Expand SIRIUS"><img src="/assets/icon-192.png" alt=""></button>
+    <span id="companion-status" role="status">Ready</span>
+  </div>
   <a class="skip" href="#main">Skip to workspace</a>
   <div class="layout" id="workspace">
     <aside class="sidebar">
@@ -34,7 +47,7 @@
         <div class="page-heading assistant-heading"><div><h1 id="overview-heading">What are we working on?</h1><p id="greeting">Connect to SIRIUS to get started.</p></div></div>
         <div class="assistant-grid">
           <article class="panel assistant-chat">
-            <div class="panel-bar"><h2>Conversation</h2><button data-jump="conversation" class="text-button">Full conversation</button></div>
+            <div class="panel-bar"><h2>Conversation</h2><button id="companion-dashboard" class="text-button" type="button" hidden>Dashboard</button><button data-jump="conversation" class="text-button">Full conversation</button></div>
             <ol class="messages" id="home-messages" role="log" aria-label="Recent conversation"></ol>
             <form id="quick-command" class="command-form"><label class="sr-only" for="quick-text">Message</label><input id="quick-text" name="text" maxlength="4000" placeholder="Message SIRIUS" required><button class="primary" type="submit">Send</button><button class="secondary" id="stop-home-command" type="button" hidden>Stop</button></form>
             <div class="quick-actions"><button data-command="What do I have to do today?">Today’s plan</button><button data-jump="research">Research a topic</button></div>
