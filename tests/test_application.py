@@ -162,6 +162,25 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.cookie, self.csrf = first
         self.assertEqual((await self.call("/api/authorization"))[2]["authorization"], pending)
 
+    async def test_remembered_browser_resumes_with_fresh_csrf_and_revokes(self):
+        code = self.runtime.sessions.new_code()
+        status, headers, data = await self.call("/api/pair", "POST", {"code": code, "remember": True})
+        self.assertEqual(status, 200)
+        token = SimpleCookie(headers["set-cookie"])["sirius_session"].value
+        self.cookie = "sirius_session=" + token
+        self.csrf = data["csrf"]
+        await self.call("/api/settings", "PUT", {"persist_history": True})
+        await self.call("/api/command", "POST", {"text": "add task Synthetic restart item"})
+        self.runtime.sessions.shutdown()
+        self.assertEqual((await self.call("/api/tasks", "POST", {"title": "Old CSRF"}))[0], 403)
+        profile = (await self.call("/api/session"))[2]
+        self.assertTrue(profile["remembered"])
+        self.assertNotEqual(profile["csrf"], self.csrf)
+        self.csrf = profile["csrf"]
+        self.assertIn("Synthetic restart item", str((await self.call("/api/conversation"))[2]))
+        self.assertEqual((await self.call("/api/logout", "POST"))[0], 200)
+        self.assertEqual((await self.call("/api/session"))[0], 401)
+
     async def test_browser_history_is_opt_in_and_can_be_cleared(self):
         await self.pair()
         session = self.runtime.sessions.authenticate(self.cookie.split("=", 1)[1])

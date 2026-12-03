@@ -48,4 +48,8 @@ Per-session calm, direct and warm profiles affect both conversational and tool p
 
 ## R1.5 interface
 
-Overview now opens on a live conversation and composer. The voice panel and daily agenda remain next to it, with capability details collapsed. Text, code and citations are rendered through safe DOM nodes. Settings exposes provider/model selection, voice controls, personality, and local history. Browser flows passed at 1440×1050 and 390×844. The synthetic server reached readiness in 0.716 s, used 59.2 MiB before Edge started and used 0.016 CPU seconds over two idle seconds.
+Overview now opens on a live conversation and composer. The voice panel and daily agenda remain next to it, with capability details collapsed. Text, code and citations are rendered through safe DOM nodes. Settings exposes provider/model selection, voice controls, personality, and local history. Browser flows passed at 1440×1050 and 390×844. The synthetic server reached readiness in 0.716 s, used 59.2 MiB before Edge started and used 0.016 CPU seconds over two idle seconds. R1.5 checkpoint `70b2eb5`.
+
+## R1.6 activation and sessions
+
+Trusted browser mode is explicit and lasts seven days. The database stores only a hash of the browser token, and resume generates a new CSRF token and fresh action permissions. Sign-out revokes trust. Opted-in local conversation can resume with that browser. An explicit hands-free session alternates listening and playback for up to 60 seconds, with Stop and visibility handling. Ctrl+Shift+Space operates within the focused browser page. A tested custom wake-word model, global hotkey and tray were outside this checkpoint. The suite passed 508 tests.

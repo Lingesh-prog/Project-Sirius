@@ -27,11 +27,11 @@ class Runtime:
         self._ai_option = ai
         self.research = research if research is not None else ResearchService.from_environment()
         self.voice_factory = voice_factory or VoiceSession.from_environment
-        self.sessions = SessionStore()
         self.delivery = deque(maxlen=40)
         self.lifecycle = AssistantLifecycle(database, self._notified)
         self.database = self.lifecycle.database
         self.history_store = InteractionHistory(self.database)
+        self.sessions = SessionStore(durable=self.history_store, on_resume=self.restore_history)
         self.history = InteractionHistory(self.database)
         self.ready = False
         self.voice_slot = Lock()

@@ -55,6 +55,11 @@ def initialize_database(database_path=None):
                 profile TEXT PRIMARY KEY, transcript TEXT NOT NULL
             )
         """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS trusted_browsers (
+                profile TEXT PRIMARY KEY, expires_at REAL NOT NULL
+            )
+        """)
         connection.commit()
     finally:
         connection.close()

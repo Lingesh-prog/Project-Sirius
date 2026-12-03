@@ -1,6 +1,7 @@
 """Single-user loopback authentication and bounded session state."""
 
 import hashlib
+import re
 import secrets
 import time
 from collections import deque
@@ -13,6 +14,8 @@ from app.core.conversation import ConversationContext
 COOKIE = "sirius_session"
 SESSION_SECONDS = 12 * 60 * 60
 PAIRING_SECONDS = 10 * 60
+TRUST_SECONDS = 7 * 24 * 60 * 60
+_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 @dataclass
@@ -31,11 +34,15 @@ class Session:
     stream_cancel: object = None
     profile: str = ""
     persist_history: bool = False
+    remembered: bool = False
 
 
 class SessionStore:
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, *, wall_clock=time.time, durable=None, on_resume=None):
         self._clock = clock
+        self._wall_clock = wall_clock
+        self._durable = durable
+        self._on_resume = on_resume
         self._lock = Lock()
         self._sessions = {}
         self._pairing = None
@@ -48,7 +55,7 @@ class SessionStore:
             self._expires = self._clock() + PAIRING_SECONDS
             return self._pairing
 
-    def pair(self, supplied):
+    def pair(self, supplied, remember=False):
         with self._lock:
             now = self._clock()
             if not _budget(self._attempts, now, 8):
@@ -61,17 +68,55 @@ class SessionStore:
             self._pairing = None
             token = secrets.token_urlsafe(32)
             session = Session(secrets.token_urlsafe(24), now + SESSION_SECONDS, profile=profile_for(token))
+            if remember and self._durable is not None:
+                self._remember(session, now)
             self._sessions[token] = session
             return token, session
 
-    def authenticate(self, token):
+    def _remember(self, session, now):
+        self._durable.trust_browser(session.profile, self._wall_clock() + TRUST_SECONDS)
+        session.expiry = now + TRUST_SECONDS
+        session.remembered = True
+
+    def remember(self, token):
         with self._lock:
             session = self._sessions.get(token)
+            now = self._clock()
+            if self._durable is None or session is None or session.expiry <= now:
+                return False
+            self._remember(session, now)
+            return True
+
+    def _resume(self, token, now):
+        if self._durable is None or len(self._sessions) >= 6:
+            return None
+        profile = profile_for(token)
+        expiry = self._durable.browser_expiry(profile)
+        if expiry is None:
+            return None
+        left = min(expiry - self._wall_clock(), TRUST_SECONDS)
+        if left <= 0:
+            self._durable.revoke_browser(profile)
+            return None
+        session = Session(secrets.token_urlsafe(24), now + left, profile=profile, remembered=True)
+        if self._on_resume is not None:
+            self._on_resume(session)
+        self._sessions[token] = session
+        return session
+
+    def authenticate(self, token):
+        if not isinstance(token, str) or not _TOKEN_PATTERN.fullmatch(token):
+            return None
+        with self._lock:
+            now = self._clock()
+            session = self._sessions.get(token) or self._resume(token, now)
             if session is None:
                 return None
-            now = self._clock()
             if session.expiry <= now:
                 self._sessions.pop(token, None)
+                if session.remembered:
+                    self._durable.revoke_browser(session.profile)
+                _end_session(session)
                 return None
             if not _budget(session.requests, now, 180):
                 raise PermissionError("Too many requests. Try again shortly.")
@@ -80,19 +125,26 @@ class SessionStore:
     def revoke(self, token):
         with self._lock:
             session = self._sessions.pop(token, None)
-        if session and session.voice:
-            session.voice.shutdown()
+            if session and session.remembered:
+                self._durable.revoke_browser(session.profile)
         if session:
-            with session.stream_lock:
-                if session.stream_cancel is not None:
-                    session.stream_cancel.set()
-            session.conversation.actions.cancel()
+            _end_session(session)
 
     def shutdown(self):
         with self._lock:
-            tokens = tuple(self._sessions)
-        for token in tokens:
-            self.revoke(token)
+            sessions = tuple(self._sessions.values())
+            self._sessions.clear()
+        for session in sessions:
+            _end_session(session)
+
+
+def _end_session(session):
+    if session.voice:
+        session.voice.shutdown()
+    with session.stream_lock:
+        if session.stream_cancel is not None:
+            session.stream_cancel.set()
+    session.conversation.actions.cancel()
 
 
 def profile_for(token):

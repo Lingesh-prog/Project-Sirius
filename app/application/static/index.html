@@ -29,7 +29,7 @@
       <div class="sidebar-foot"><span class="signal" id="connection-dot"></span><span id="connection">Connecting to SIRIUS</span><button id="sign-out" class="text-button" hidden>Sign out</button></div>
     </aside>
     <main id="main">
-      <header class="top"><span>WORKSPACE</span><span id="local-mode" class="tag">LOCAL SESSION</span></header>
+      <header class="top"><span>WORKSPACE</span><div class="session-controls"><button class="secondary" id="stop-voice-session" hidden>Stop conversation</button><span id="local-mode" class="tag" role="status">LOCAL SESSION</span></div></header>
       <section id="overview" class="view">
         <div class="page-heading assistant-heading"><div><h1 id="overview-heading">What are we working on?</h1><p id="greeting">Connect to SIRIUS to get started.</p></div></div>
         <div class="assistant-grid">
@@ -43,7 +43,7 @@
             <article id="voice-panel" class="panel voice-panel" data-state="idle">
               <div class="panel-bar"><h2>Voice</h2><span id="voice-state" class="tag" role="status">IDLE</span></div>
               <div class="orb-stage" aria-hidden="true"><div class="orbit o1"></div><div class="orbit o2"></div><div class="orbit o3"></div><div class="orb"><div></div></div></div>
-              <div class="voice-controls"><button class="primary" id="mic" type="button" disabled>Start microphone</button><button class="secondary" id="cancel-mic" type="button" hidden>Stop voice</button></div>
+              <div class="voice-controls"><button class="primary" id="mic" type="button" disabled>Start microphone</button><button class="secondary" id="cancel-mic" type="button" hidden>Stop voice</button><button class="secondary" id="continuous-voice" type="button" disabled>Hands-free conversation</button></div>
               <meter id="microphone-level" class="mic-level" min="0" max="1" value="0" aria-label="Microphone level" hidden></meter>
               <p class="subtle centered" id="voice-caption">Voice connection pending.</p>
             </article>
@@ -102,7 +102,7 @@
       </section>
       <section id="settings" class="view" hidden>
         <div class="page-heading"><div><h1>Settings</h1><p>Manage this local session and its capabilities.</p></div></div>
-        <article class="panel settings-info"><h2>Diagnostics</h2><p id="diagnostics">Checking availability…</p><p id="mobile-status"></p><p>Provider credentials are configured in the launch environment.</p></article>
+        <article class="panel settings-info"><h2>Diagnostics</h2><p id="diagnostics">Checking availability…</p><p id="mobile-status"></p><p>Provider credentials are configured in the launch environment.</p><div class="form-actions"><button id="remember-browser" class="secondary" type="button">Remember this browser for 7 days</button></div></article>
         <form id="intelligence-form" class="panel record-form">
           <h2>Intelligence</h2>
           <label>Provider<select name="provider"><option value="auto">Automatic</option><option value="ollama">Local Ollama</option><option value="gemini">Gemini</option><option value="offline">Offline tools only</option></select></label>
@@ -139,7 +139,7 @@
     <div class="brand"><img src="/assets/icon-192.png" alt=""><div><strong>SIRIUS</strong><small>Personal assistant</small></div></div>
     <h1 id="pair-title">Pair this browser</h1>
     <p>Enter the one-time code shown in the SIRIUS launcher window.</p>
-    <form id="pair-form"><label>Pairing code<input name="code" required maxlength="120" autocomplete="off" spellcheck="false"></label><button class="primary" type="submit">Connect</button></form>
+    <form id="pair-form"><label>Pairing code<input name="code" required maxlength="120" autocomplete="off" spellcheck="false"></label><label class="check"><input type="checkbox" name="remember"> Remember this browser for 7 days</label><button class="primary" type="submit">Connect</button></form>
     <p id="pair-feedback" role="status"></p>
   </dialog>
 </body>

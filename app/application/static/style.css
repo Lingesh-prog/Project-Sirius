@@ -112,6 +112,7 @@ dialog form{display:grid;gap:11px;margin:18px 0 8px}
 .quiet .orbit{animation:none!important}
 @media(max-width:1000px){.layout{grid-template-columns:185px minmax(0,1fr)}.sidebar{padding:22px 12px}.overview-grid{grid-template-columns:minmax(0,1.4fr) minmax(210px,1fr)}main{padding-inline:24px}}
 @media(max-width:760px){.layout{display:block}.sidebar{border:0;border-bottom:1px solid var(--border);padding:12px 14px;gap:11px}.brand img{width:35px;height:35px}.sidebar nav{display:flex;overflow:auto;padding:3px;scrollbar-width:thin}.sidebar nav button{min-height:39px;padding:7px 10px}.sidebar-foot{margin-top:0;padding:0 6px}main{padding:18px 14px 45px}.top{padding-bottom:12px}.page-heading{margin:21px 0 16px}.overview-grid{grid-template-columns:1fr}.voice-panel{min-height:338px}.orb-stage{height:203px}.o1{width:198px;height:198px}.o2{width:175px;height:175px}.record-form{grid-template-columns:1fr}.row{display:grid;gap:9px}.panel{padding:15px}}
+.session-controls{display:flex;gap:8px;align-items:center}.session-controls button{letter-spacing:normal;font-size:.82rem}
 .assistant-heading{margin-top:36px;margin-bottom:24px}
 .assistant-heading h1{font-size:clamp(2rem,4.5vw,3.5rem);font-weight:680}
 .assistant-grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(260px,1fr);gap:18px;align-items:start}

@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from app.ai import AIConfigurationError
 from app.application.runtime import Runtime
-from app.application.security import COOKIE, SESSION_SECONDS, Session, csrf_matches
+from app.application.security import COOKIE, SESSION_SECONDS, TRUST_SECONDS, Session, csrf_matches
 from app.application.streaming import command_stream
 from app.tools.memory import service as memory
 from app.tools.reminders import service as reminders
@@ -41,6 +41,10 @@ class Command(Input):
 
 class Pair(Input):
     code: Small
+
+
+class BrowserPair(Pair):
+    remember: bool = False
 
 
 class Task(Input):
@@ -160,20 +164,29 @@ def create_app(runtime=None, *, port=8765):
         return {"application": "sirius-local", "version": VERSION, "ready": runtime.ready}
 
     @app.post("/api/pair")
-    def pair(values: Pair, response: Response):
+    def pair(values: BrowserPair, response: Response):
         try:
-            issued = runtime.sessions.pair(values.code)
+            issued = runtime.sessions.pair(values.code, remember=values.remember)
         except PermissionError as error:
             raise HTTPException(429, str(error)) from None
         if issued is None:
             raise HTTPException(401, "The pairing code is invalid, expired, or already used.")
         token, session = issued
-        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=SESSION_SECONDS, path="/")
-        return {"csrf": session.csrf}
+        response.set_cookie(COOKIE, token, httponly=True, samesite="strict",
+                            max_age=TRUST_SECONDS if session.remembered else SESSION_SECONDS, path="/")
+        return {"csrf": session.csrf, "remembered": session.remembered}
 
     @app.get("/api/session")
     def session_info(session: LocalSession):
-        return {"csrf": session.csrf}
+        return {"csrf": session.csrf, "remembered": session.remembered}
+
+    @app.post("/api/session/remember")
+    def remember_browser(request: Request, response: Response, session: LocalSession):
+        token = request.cookies.get(COOKIE)
+        if not runtime.sessions.remember(token):
+            raise HTTPException(409, "Pair the browser again before remembering it.")
+        response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=TRUST_SECONDS, path="/")
+        return {"remembered": True}
 
     @app.post("/api/logout")
     def logout(request: Request, response: Response, session: LocalSession):

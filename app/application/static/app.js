@@ -13,6 +13,8 @@ let view = "overview";
 let pending = null;
 let caps = null;
 let voiceRunning = false;
+let handsFreeUntil = 0;
+let handsFreeTimer = null;
 let commandRunning = false;
 let commandAbort = null;
 let seenReminders = new Set();
@@ -57,6 +59,7 @@ function connection(ready, label) {
 
 function disconnect() {
   csrf = "";
+  stopVoiceSession();
   caps = null;
   latestResearch = null;
   seenReminders = new Set();
@@ -196,6 +199,7 @@ async function refreshCaps() {
     : caps.voice.available;
   $("mic").textContent = caps.voice.ready && !caps.voice.enabled ? "Enable and start microphone" : "Start microphone";
   $("mic").disabled = voiceRunning || !caps.voice.ready;
+  $("continuous-voice").disabled = voiceRunning || !caps.voice.ready;
   setVoice(caps.voice.state);
   capabilityList([["AI", caps.ai ? "Configured" : "Unavailable"], ["Web", web],
     ["Voice", caps.voice.ready ? (caps.voice.enabled ? "Ready" : "Off") : "Unavailable"],
@@ -464,12 +468,15 @@ function setVoice(state, level = 0) {
   $("microphone-level").value = level;
   $("voice-panel").dataset.state = state;
   $("voice-state").textContent = (state || "idle").toUpperCase();
+  $("local-mode").textContent = state && state !== "idle" ? state.toUpperCase() : "LOCAL SESSION";
 }
 
 async function startVoice() {
   if (voiceRunning) return;
   voiceRunning = true;
+  let offerFollowup = false;
   $("mic").disabled = true;
+  $("continuous-voice").disabled = true;
   $("cancel-mic").hidden = false;
   const poll = setInterval(async () => {
     try {
@@ -485,6 +492,7 @@ async function startVoice() {
     if (caps && !caps.voice.enabled) await api("/api/settings", "PUT", {enabled: true});
     const result = await api("/api/voice/start", "POST");
     setApproval(result.authorization);
+    offerFollowup = !result.authorization && !result.feedback && !/^(No speech|Voice |The local|Microphone)/i.test(result.text);
     feedback(result.feedback || result.text);
     if (view === "overview") await refreshOverview();
     if (view === "conversation") messages(await api("/api/conversation"));
@@ -495,6 +503,13 @@ async function startVoice() {
     voiceRunning = false;
     $("cancel-mic").hidden = true;
     if (csrf) await refreshCaps().catch(error => feedback(error.message, true));
+    if (offerFollowup && !document.hidden && Date.now() < handsFreeUntil) {
+      setTimeout(() => {
+        if (handsFreeUntil > Date.now() && !document.hidden) startVoice();
+      }, 180);
+    } else if (handsFreeUntil) {
+      stopVoiceSession();
+    }
   }
 }
 
@@ -517,7 +532,46 @@ for (const node of document.querySelectorAll("[data-command]")) {
 }
 $("task-filter").addEventListener("change", () => refreshRecords("tasks").catch(error => feedback(error.message,true)));
 $("mic").addEventListener("click", startVoice);
-$("cancel-mic").addEventListener("click", () => api("/api/voice/cancel", "POST").catch(error => feedback(error.message,true)));
+function stopVoiceSession() {
+  handsFreeUntil = 0;
+  clearTimeout(handsFreeTimer);
+  $("stop-voice-session").hidden = true;
+  if (voiceRunning && csrf) api("/api/voice/cancel", "POST").catch(error => feedback(error.message,true));
+}
+
+$("continuous-voice").addEventListener("click", () => {
+  if (voiceRunning || !caps?.voice.ready) return;
+  handsFreeUntil = Date.now() + 60000;
+  handsFreeTimer = setTimeout(stopVoiceSession, 60000);
+  $("stop-voice-session").hidden = false;
+  startVoice();
+});
+$("cancel-mic").addEventListener("click", stopVoiceSession);
+$("stop-voice-session").addEventListener("click", stopVoiceSession);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && handsFreeUntil) stopVoiceSession();
+});
+window.addEventListener("pagehide", () => {
+  if (!voiceRunning || !csrf) return;
+  fetch("/api/voice/cancel", {method:"POST", keepalive:true, credentials:"same-origin",
+    headers:{"Content-Type":"application/json","X-Sirius-CSRF":csrf}, body:"{}"}).catch(() => {});
+});
+document.addEventListener("keydown", event => {
+  if (event.code !== "Space" || !event.ctrlKey || !event.shiftKey || event.repeat || event.altKey || !csrf) return;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
+  event.preventDefault();
+  if (voiceRunning) stopVoiceSession();
+  else if (caps?.voice.ready) openView("overview", false).then(() => startVoice());
+});
+$("remember-browser").addEventListener("click", async () => {
+  try {
+    await api("/api/session/remember", "POST");
+    $("remember-browser").disabled = true;
+    feedback("This browser is trusted for seven days. Sign out to revoke its access.");
+  } catch (error) {
+    feedback(error.message, true);
+  }
+});
 $("desktop-toggle").addEventListener("click", () => sendCommand(caps?.desktop.enabled ? "desktop off" : "desktop on", true));
 $("desktop-windows").addEventListener("click", () => sendCommand("desktop windows", true));
 $("desktop-target").addEventListener("submit", event => {
@@ -623,7 +677,7 @@ $("pair-form").addEventListener("submit", async event => {
   const submit = event.target.querySelector("[type=submit]");
   submit.disabled = true;
   try {
-    const result = await api("/api/pair", "POST", {code:event.target.elements.code.value});
+    const result = await api("/api/pair", "POST", {code:event.target.elements.code.value, remember:event.target.elements.remember.checked});
     event.target.reset();
     $("pair-feedback").textContent = "";
     await connected(result);
@@ -645,6 +699,7 @@ $("sign-out").addEventListener("click", async () => {
 
 async function connected(session) {
   csrf = session.csrf;
+  $("remember-browser").disabled = Boolean(session.remembered);
   if ($("pair-dialog").open) $("pair-dialog").close();
   $("sign-out").hidden = false;
   connection(true, "Local backend connected");
