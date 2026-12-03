@@ -6,6 +6,15 @@ and a shared SQLite service/repository boundary. `run.py` starts the CLI.
 agent editing at a time, inspect the existing diff, and preserve user data.
 Never commit secrets, private database records, captures, or audio.
 
+## R2 development checkpoint
+
+The R2 candidate adds a Windows WebView2 companion, tray and activation chord,
+optional isolated Piper voice, streamed speech, and explicitly approved local
+window OCR and accessibility inspection. The browser and CLI use the same
+assistant runtime. [R2 handoff](docs/R2_REFINEMENT_PROGRESS.md) records the
+verified checkpoints. [R2 acceptance](docs/R2_ACCEPTANCE.md) covers remaining
+operator checks before the stable tag. Module 6 remains outside R2.
+
 ## Milestones
 
 - Module 1, Sirius Focus (`75e33d6` historical), covers task and reminder

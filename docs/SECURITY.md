@@ -1,5 +1,26 @@
 # Security and privacy
 
+## R2 desktop companion and screen context
+
+The companion uses a separate WebView2 profile with regular one-time pairing, local
+origin and CSRF checks. The native bridge exposes only bounded window operations. An authenticated
+session can deliberately issue a single-use code for a second local window.
+Automatic provider selection stays local. Gemini-to-Ollama fallback is
+session opt-in and applies only to tool-free explanations before cloud text has
+appeared. The global shortcut summons the companion and listens only for its registered chord.
+The tray starts a microphone turn only after a deliberate command. Microphone mute,
+Stop and Exit cancel active recording. Startup with Windows remains manual.
+
+**Explain approved window** requires a selected target and separate trusted approval.
+The visual path captures that client area in memory, revalidates the window, and
+runs Windows OCR locally. An enabled local Ollama model can explain bounded OCR text
+in a tool-free call. Images and OCR text remain on this machine, outside the persisted
+conversation and personal memory. Approved accessibility inspection returns only
+visible control names and identifiers, and excludes password controls. This workflow
+is separate from the existing explicit screenshot-save action.
+
+## Loopback perimeter and sessions
+
 SIRIUS binds to IPv4 loopback. Private HTTP routes require local pairing.
 Remembered browsers are opt-in with seven-day trust. Only token hashes are
 stored in SQLite. Restarted sessions generate fresh CSRF tokens and reset

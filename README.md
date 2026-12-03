@@ -1,4 +1,4 @@
-# Project SIRIUS v0.5.1 — The Human Interaction Update
+# Project SIRIUS — The Living Desktop Companion (release candidate)
 
 SIRIUS is a local personal assistant for Windows 10 and 11 with a responsive
 browser dashboard and a preserved terminal interface. It manages tasks,
@@ -8,10 +8,17 @@ local Ollama model, optional Gemini, or offline deterministic tools.
 
 ## Start on Windows
 
-Double-click **Start-SIRIUS.cmd**, then paste the one-time pairing code from
-its console into the browser. Keep the console open for reminders. Press
-Ctrl+C in that window to shut down. The launcher uses the project Python 3.13
-virtual environment and installs the local server dependencies if needed.
+Double-click **Start-SIRIUS-Companion.cmd**, then enter the one-time code from
+its console. If a browser backend is already running on this version and its
+initial code was used, open its Settings and choose **Pair another local window**.
+The companion offers an orb, compact chat, and the full dashboard.
+The tray can restore it or exit completely. **Ctrl+Alt+Space** restores it from
+other applications. Pass `--hotkey off` to disable the global shortcut, or
+`--hotkey Ctrl+Shift+F9` to change it.
+
+**Start-SIRIUS.cmd** opens the browser dashboard. Keep its console open for
+reminders and press Ctrl+C to shut it down. Both launchers use the project
+Python 3.13 virtual environment. The companion requires Microsoft Edge WebView2.
 Run `.\Setup-SIRIUS.ps1 -Voice -Model` once to add optional local voice and the
 lightweight English model. The Dashboard microphone button starts one explicit
 recording. Enable spoken responses under Settings if desired.
@@ -31,10 +38,18 @@ seconds, with a 120-second default. Startup leaves large models unloaded.
 
 ## Start a conversation
 
+Use `Setup-SIRIUS.ps1 -Model -NeuralVoice` to install the isolated Piper runtime
+and the local English voice and recognition assets. In Settings, select **Piper
+neural (local)**, save, and use **Preview saved voice**. Enabling spoken replies
+and response text lets SIRIUS begin speaking complete sentences during streamable
+explanations. To speak typed questions as well, enable that option separately.
+
 Use the Overview composer for questions and follow-ups. In Settings, select
 **Local Ollama**, **Gemini**, or **Offline tools only** and use **Test connection**
 if needed. An optional Gemini key entered here stays in the current backend
-session. You can also configure it in the process environment. Gemini access
+session. You can also configure it in the process environment. If both providers
+are configured, Settings can opt in to local fallback for Gemini explanations
+that fail before returning text. Gemini access
 is subject to your account's quota and billing settings.
 [Gemini API key setup](https://aistudio.google.com/docs/api-key)
 
@@ -169,6 +184,7 @@ to Gemini. Voice audio never goes to Gemini.
 |---|---|
 | `SIRIUS_VOICE_ENABLED` | false. Enable the manual input channel at startup. |
 | `SIRIUS_STT_PROVIDER` | vosk |
+| `SIRIUS_TTS_PROVIDER` | `sapi` (default), `piper`, `kokoro` (experimental), or `none`. |
 | `SIRIUS_STT_MODEL_PATH` | Optional directory override. Defaults to `models/vosk-model-small-en-us-0.15`. |
 | `SIRIUS_TTS_PROVIDER` | sapi or none |
 | `SIRIUS_VOICE_DURATION` | 5 seconds, range 1?30. |
@@ -204,7 +220,7 @@ Computer control and Settings. The server listens at `127.0.0.1:8765`.
 The PWA can be installed in supported desktop browsers. Its service worker
 caches the interface shell only. The responsive layout fits mobile screens.
 Remote phone connectivity requires a separately verified HTTPS and pairing
-configuration and remains disabled in v0.5.1.
+configuration and remains disabled in the R2 candidate.
 
 The optional personality setting `SIRIUS_PERSONALITY=calm` or `direct` changes
 ordinary model response style. Personal data and credentials stay outside
@@ -213,5 +229,5 @@ then requests an explicit recording or playback choice. Use `--demo` for
 synthetic data on port 8766.
 
 Read the [user guide](docs/USER_GUIDE.md), [architecture](docs/ARCHITECTURE.md),
-and [security and privacy](docs/SECURITY.md) for details. After v0.5.1, use the
-application and collect feedback before considering any new major modules.
+and [security and privacy](docs/SECURITY.md) for details. Follow the R2
+[acceptance checklist](docs/R2_ACCEPTANCE.md) before publishing v0.6.0.

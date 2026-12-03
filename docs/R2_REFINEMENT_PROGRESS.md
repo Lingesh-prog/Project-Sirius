@@ -34,4 +34,30 @@ Trusted requests can now ask for visible accessibility control names and identif
 
 ## R2.8 background presence
 
-Added a notification-area icon with restore, deliberate conversation, Stop, microphone mute, status, background listening disable, and Exit. The default activation chord is Ctrl+Alt+Space. The launcher accepts another chord or `off`. Windows registers only the activation chord and unregisters it on exit. A named event restores an existing companion on duplicate launch. The actual native demo passed pairing, tray presence, hotkey registration, duplicate restore, full-window switching and shutdown. The browser bridge was ready at 4.825 seconds. Orb measurements summed 131.6 MiB for the Python host and 351.3 MiB of WebView2 working sets, with 0.078 and 0.062 CPU seconds respectively over two seconds. WebView2 aggregate working-set totals can include shared pages. All 530 tests passed. No custom wake-word model or Windows login startup is enabled. Resume at R2.9 integration and release gating.
+Added a notification-area icon with restore, deliberate conversation, Stop, microphone mute, status, background listening disable, and Exit. The default activation chord is Ctrl+Alt+Space. The launcher accepts another chord or `off`. Windows registers only the activation chord and unregisters it on exit. A named event restores an existing companion on duplicate launch. The actual native demo passed pairing, tray presence, hotkey registration, duplicate restore, full-window switching and shutdown. The browser bridge was ready at 4.825 seconds. Orb measurements summed 131.6 MiB for the Python host and 351.3 MiB of WebView2 working sets, with 0.078 and 0.062 CPU seconds respectively over two seconds. WebView2 aggregate working-set totals can include shared pages. All 530 tests passed. No custom wake-word model or Windows login startup is enabled. R2.8 checkpoint `306cd9a`.
+
+## R2.9 integrated release candidate
+
+Integration checkpoint `1de3f4b` implements the isolated, timed Piper worker,
+opt-in text-to-speech for typed explanations, race-safe voice Stop, trusted
+pairing for a second local window, native focus restore, and opt-in
+Gemini-to-local fallback for explanations before any Gemini text is shown.
+Kokoro generated audio but took about 38 seconds for each small test phrase.
+Piper returned PCM in 3.037 seconds cold and 0.311 seconds warm. Cancellation
+returned in 96.3 ms and Windows confirmed the worker exited. Piper releases
+the CPU model after 30 idle seconds. The standalone Whisper comparison
+provided limited evidence across five public clips and left Vosk as the
+application recognizer.
+
+The complete candidate suite discovered and passed 536 tests in 21.286
+seconds, with zero failures, errors or skips. Project and Piper dependency
+checks passed. Browser smoke passed at 1440 × 1050 and 390 × 844. Native
+WebView2 smoke verified authenticated text streaming, orb, dashboard, tray
+restore, and shutdown. The [acceptance report](R2_ACCEPTANCE.md) records final
+latencies, process working sets, synthetic methods and the operator checklist.
+
+Resume from the R2.9 documentation commit on `refinement/v0.6.0`. Build
+`0.6.0-rc.1` is ready to run locally. Complete the deliberate microphone and
+speaker acceptance and verify an approved real editor and desktop action
+before fast-forwarding or creating the stable `v0.6.0` tag. A live Gemini
+request additionally needs operator credentials. Module 6 remains outside R2.
