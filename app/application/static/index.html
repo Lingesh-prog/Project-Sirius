@@ -134,6 +134,8 @@
           <label class="check"><input name="enabled" type="checkbox"> Enable manual microphone</label>
           <label class="check"><input name="speech" type="checkbox"> Speak voice responses</label>
           <label>Microphone<select name="microphone"><option value="">Default system input</option></select></label>
+          <label>Speech engine<select name="tts_provider"><option value="sapi">Windows SAPI</option><option value="kokoro">Kokoro neural (local)</option><option value="none">Disabled</option></select></label>
+          <label>Kokoro profile<select name="neural_voice"><option value="af_heart">Heart · US English</option><option value="am_michael">Michael · US English</option><option value="bf_emma">Emma · UK English</option></select></label>
           <label>Windows voice name<input name="voice_name" list="system-voices" maxlength="120" placeholder="Default system voice"><datalist id="system-voices"></datalist></label>
           <label>Silence before end of turn (seconds)<input name="silence" type="number" min=".35" max="2" step=".05" value=".65" required></label>
           <label class="check"><input name="allow_ai" type="checkbox"> Send recognized text to the selected AI provider</label>

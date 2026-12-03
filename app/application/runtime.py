@@ -14,8 +14,9 @@ from app.core.lifecycle import AssistantLifecycle
 from app.tools.desktop import service as desktop
 from app.tools.web.research import ResearchService
 from app.voice.interfaces import VoiceError
+from app.voice.neural import KokoroTextToSpeech
 from app.voice.providers import SapiTextToSpeech, SoundDeviceInput
-from app.voice.service import VoiceSession
+from app.voice.service import VoiceSession, create_speech
 
 
 _DEFAULT = object()
@@ -198,16 +199,21 @@ class Runtime:
                 voice.enabled = update.pop("enabled")
             if "speech" in update:
                 voice.speech_enabled = update.pop("speech")
-            voice.config = replace(voice.config, **update)
+            previous = voice.config
+            voice.config = replace(previous, **update)
             voice.ai_client = self.active_ai(session) if voice.config.allow_ai else None
             if isinstance(voice.audio, SoundDeviceInput):
                 voice.audio.device = voice.config.microphone
                 voice.audio.silence = voice.config.silence
-            if isinstance(voice.tts, SapiTextToSpeech):
-                voice.tts = SapiTextToSpeech(voice.config)
+            speech_fields = ("tts_provider", "neural_voice", "rate", "volume", "voice_name")
+            if (isinstance(voice.tts, (SapiTextToSpeech, KokoroTextToSpeech)) or voice.tts is None) and any(
+                getattr(previous, name) != getattr(voice.config, name) for name in speech_fields
+            ):
+                voice.tts = create_speech(voice.config)
         return {"enabled": voice.enabled, "speech": voice.speech_enabled, "state": voice.state.value,
                 "rate": voice.config.rate, "volume": voice.config.volume, "voice_name": voice.config.voice_name,
                 "microphone": voice.config.microphone, "silence": voice.config.silence,
+                "tts_provider": voice.config.tts_provider, "neural_voice": voice.config.neural_voice,
                 "allow_ai": voice.config.allow_ai, "speak_content": voice.config.speak_content}
 
 

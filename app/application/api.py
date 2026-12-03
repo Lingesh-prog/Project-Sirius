@@ -90,6 +90,8 @@ class Settings(Input):
     rate: int | None = Field(default=None, ge=-10, le=10)
     volume: int | None = Field(default=None, ge=0, le=100)
     voice_name: str | None = Field(default=None, max_length=120)
+    tts_provider: Literal["sapi", "kokoro", "none"] | None = None
+    neural_voice: Literal["af_heart", "am_michael", "bf_emma"] | None = None
     memory_sharing: bool | None = None
     microphone: int | None = Field(default=None, ge=0, le=1024)
     silence: float | None = Field(default=None, ge=0.35, le=2)
@@ -409,11 +411,12 @@ def create_app(runtime=None, *, port=8765):
 
     @app.get("/api/voice/devices")
     def voice_devices(session: LocalSession):
+        from app.voice.neural import KokoroTextToSpeech
         from app.voice.providers import SapiTextToSpeech, SoundDeviceInput
 
         voice = runtime.voice(session)
         return {"microphones": voice.audio.devices() if voice and isinstance(voice.audio, SoundDeviceInput) else [],
-                "voices": voice.tts.voices() if voice and isinstance(voice.tts, SapiTextToSpeech) else []}
+                "voices": voice.tts.voices() if voice and isinstance(voice.tts, (SapiTextToSpeech, KokoroTextToSpeech)) else []}
 
     @app.post("/api/voice/preview")
     def voice_preview(session: LocalSession):

@@ -467,7 +467,7 @@ async function settings() {
   form.elements.memory_sharing.checked = capabilities.memory_sharing;
   form.elements.persist_history.checked = persist_history;
   form.elements.personality.value = personality || "calm";
-  for (const name of ["rate", "volume", "voice_name", "microphone", "silence"]) {
+  for (const name of ["rate", "volume", "voice_name", "microphone", "silence", "tts_provider", "neural_voice"]) {
     if (voice) form.elements[name].value = voice[name] ?? "";
   }
 }
@@ -601,6 +601,7 @@ $("settings-form").addEventListener("submit", async event => {
     await api("/api/settings", "PUT", {enabled: controls.enabled.checked, speech: controls.speech.checked,
       rate: Number(controls.rate.value), volume: Number(controls.volume.value),
       voice_name: controls.voice_name.value.trim() || null, memory_sharing: controls.memory_sharing.checked,
+      tts_provider: controls.tts_provider.value, neural_voice: controls.neural_voice.value,
       microphone: controls.microphone.value === "" ? null : Number(controls.microphone.value),
       silence: Number(controls.silence.value), allow_ai: controls.allow_ai.checked,
       speak_content: controls.speak_content.checked, persist_history: controls.persist_history.checked,

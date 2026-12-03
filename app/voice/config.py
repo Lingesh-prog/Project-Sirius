@@ -19,6 +19,7 @@ class VoiceConfig:
     voice_name: str | None = None
     model: Path | None = None
     tts_provider: str = "sapi"
+    neural_voice: str = "af_heart"
     speak_content: bool = False
     allow_ai: bool = False
     microphone: int | None = None
@@ -29,8 +30,11 @@ class VoiceConfig:
         env = os.environ if environ is None else environ
         stt = env.get("SIRIUS_STT_PROVIDER", "vosk").strip().lower()
         tts = env.get("SIRIUS_TTS_PROVIDER", "sapi").strip().lower()
-        if stt != "vosk" or tts not in ("sapi", "none"):
-            raise VoiceError("Voice providers are vosk for recognition and sapi or none for speech.")
+        from app.voice.neural import PROFILES
+
+        voice = env.get("SIRIUS_KOKORO_VOICE", "af_heart")
+        if stt != "vosk" or tts not in ("sapi", "kokoro", "none") or voice not in PROFILES:
+            raise VoiceError("Select Vosk recognition and a supported SAPI or Kokoro speech profile.")
         model = env.get("SIRIUS_STT_MODEL_PATH", "").strip()
         try:
             model_path = Path(model).expanduser() if model else MODELS / NAME
@@ -45,6 +49,7 @@ class VoiceConfig:
             voice_name=env.get("SIRIUS_VOICE_NAME") or None,
             model=model_path,
             tts_provider=tts,
+            neural_voice=voice,
             speak_content=_flag(env, "SIRIUS_VOICE_SPEAK_CONTENT"),
             allow_ai=_flag(env, "SIRIUS_VOICE_ALLOW_AI"),
             silence=_number(env, "SIRIUS_VOICE_SILENCE", 0.65, 0.35, 2),

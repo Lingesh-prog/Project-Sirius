@@ -7,6 +7,7 @@ from threading import Event, Lock
 from app.core.assistant import handle_command
 from app.voice.config import VoiceConfig
 from app.voice.interfaces import VoiceCancelled, VoiceError
+from app.voice.neural import KokoroTextToSpeech
 from app.voice.providers import SapiTextToSpeech, SoundDeviceInput, VoskSpeechToText
 
 
@@ -48,7 +49,7 @@ class VoiceSession:
     @classmethod
     def from_environment(cls, **kwargs):
         config = VoiceConfig.from_environment()
-        tts = SapiTextToSpeech(config) if config.tts_provider == "sapi" else None
+        tts = create_speech(config)
         return cls(config, SoundDeviceInput(config.microphone, config.silence), VoskSpeechToText(config.model), tts, **kwargs)
 
     def capabilities(self):
@@ -159,6 +160,13 @@ class VoiceSession:
     def _check_cancel(self):
         if self._cancel.is_set():
             raise VoiceCancelled("Voice interaction cancelled.")
+
+
+def create_speech(config):
+    if config.tts_provider == "none":
+        return None
+    sapi = SapiTextToSpeech(config)
+    return KokoroTextToSpeech(config, sapi) if config.tts_provider == "kokoro" else sapi
 
 
 def _status(backend):
