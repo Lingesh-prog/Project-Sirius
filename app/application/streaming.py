@@ -20,6 +20,22 @@ def command_stream(runtime, session, text):
         session.stream_cancel = cancel
         turn_id = session.stream_id = secrets.token_hex(8)
 
+    def work(send, cancellation):
+        return runtime.command(session, text, on_delta=lambda delta: send({"type": "delta", "text": delta}),
+                               cancel=cancellation, on_status=lambda state: send({"type": "status", "state": state}))
+
+    def release():
+        with session.stream_lock:
+            session.stream_cancel = None
+            session.stream_id = None
+            session.lock.release()
+
+    initial = {"type": "status", "state": "researching" if research_command(text) else "thinking",
+               "turn_id": turn_id}
+    return event_stream(work, release, cancel, initial)
+
+
+def event_stream(work, release, cancel, initial):
     events = Queue(maxsize=32)
     finished = Event()
 
@@ -33,32 +49,24 @@ def command_stream(runtime, session, text):
 
     def run():
         try:
-            result = runtime.command(session, text, on_delta=lambda delta: send({"type": "delta", "text": delta}),
-                                     cancel=cancel, on_status=lambda state: send({"type": "status", "state": state}))
+            result = work(send, cancel)
             if not cancel.is_set():
                 send({"type": "final", "result": result})
         except Exception:
             send({"type": "error", "text": "SIRIUS could not finish the request."})
         finally:
+            release()
             finished.set()
-            with session.stream_lock:
-                session.stream_cancel = None
-                session.stream_id = None
-                session.lock.release()
 
     try:
         Thread(target=run, name="sirius-command", daemon=True).start()
     except RuntimeError:
-        with session.stream_lock:
-            session.stream_cancel = None
-            session.stream_id = None
-            session.lock.release()
+        release()
         raise HTTPException(503, "SIRIUS could not start a command worker.") from None
 
     async def body():
         try:
-            yield _line({"type": "status", "state": "researching" if research_command(text) else "thinking",
-                         "turn_id": turn_id})
+            yield _line(initial)
             while not finished.is_set() or not events.empty():
                 if cancel.is_set():
                     yield _line({"type": "cancelled"})

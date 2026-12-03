@@ -9,6 +9,7 @@ from app.voice.config import VoiceConfig
 from app.voice.interfaces import VoiceCancelled, VoiceError
 from app.voice.neural import KokoroTextToSpeech
 from app.voice.providers import SapiTextToSpeech, SoundDeviceInput, VoskSpeechToText
+from app.voice.streaming import SentenceSpeaker
 
 
 class VoiceState(str, Enum):
@@ -89,17 +90,18 @@ class VoiceSession:
             self.state = VoiceState.STOPPED if self._stopped.is_set() else VoiceState.IDLE
             self._active.release()
 
-    def run_turn(self, on_state=None):
+    def run_turn(self, on_state=None, *, on_delta=None, on_transcription=None, cancel=None):
         if self._stopped.is_set() or not self.enabled:
             return VoiceTurn("Voice input is off. Type voice on to enable manual input.")
         if not self._active.acquire(blocking=False):
             return VoiceTurn("A voice interaction is already active.")
-        self._cancel.clear()
+        self._cancel = cancel if cancel is not None else Event()
 
-        def transition(state):
+        def transition(state, phase=None):
+            changed = self.state != state
             self.state = state
-            self.phase = None
-            if on_state is not None:
+            self.phase = phase
+            if on_state is not None and changed:
                 on_state(state)
 
         try:
@@ -111,8 +113,7 @@ class VoiceSession:
             transition(VoiceState.LISTENING)
             pcm = self.audio.record(self.config.recording_seconds, self._cancel)
             self._check_cancel()
-            transition(VoiceState.PROCESSING)
-            self.phase = "transcribing"
+            transition(VoiceState.PROCESSING, "transcribing")
             try:
                 text = self.stt.transcribe(pcm, self.config.timeout, self._cancel)
             finally:
@@ -122,18 +123,47 @@ class VoiceSession:
                 return VoiceTurn("No speech was recognized.")
             text = text.strip()
             transcription = None if text.casefold().split()[0] == "confirm" else text[:1000]
-            self.phase = "thinking"
-            response = handle_command(
-                text, database_path=self.database_path, ai_client=self.ai_client,
-                conversation=self.conversation, trusted_text=False,
-                record_context=self.config.allow_ai, cancel=self._cancel,
-            )
+            if transcription and on_transcription is not None:
+                on_transcription(transcription)
+            transition(VoiceState.PROCESSING, "thinking")
+
+            def playback(started):
+                if started:
+                    transition(VoiceState.SPEAKING)
+                else:
+                    transition(VoiceState.PROCESSING, "thinking")
+
+            speaker = None
+            if self.speech_enabled and self.tts is not None and self.config.speak_content:
+                speaker = SentenceSpeaker(
+                    lambda sentence: self.tts.speak(sentence, self.config.timeout, self._cancel),
+                    self._cancel, playback,
+                )
+
+            def delta(piece):
+                if on_delta is not None:
+                    on_delta(piece)
+                if speaker is not None:
+                    speaker.offer(piece)
+
+            try:
+                response = handle_command(
+                    text, database_path=self.database_path, ai_client=self.ai_client,
+                    conversation=self.conversation, trusted_text=False,
+                    record_context=self.config.allow_ai, cancel=self._cancel,
+                    on_delta=delta if on_delta is not None or speaker is not None else None,
+                )
+            finally:
+                if speaker is not None:
+                    speaker.finish()
             if self._cancel.is_set():
                 return VoiceTurn(response, "Speech playback cancelled.", transcription)
-            if self.speech_enabled and self.tts is not None:
+            if speaker is not None and speaker.failed:
+                return VoiceTurn(response, "Speech playback is unavailable. Check voice status.", transcription)
+            if self.speech_enabled and self.tts is not None and not (speaker and speaker.spoken):
                 transition(VoiceState.SPEAKING)
                 try:
-                    spoken = _speech_text(text, response, self.config.speak_content)
+                    spoken = _speech_text(text, response, self.config.speak_content and not (speaker and speaker.received))
                     self.tts.speak(spoken, self.config.timeout, self._cancel)
                 except (KeyboardInterrupt, VoiceCancelled):
                     self.stop_turn()
@@ -191,6 +221,6 @@ def _speech_text(command, response, speak_content):
     ):
         if response.startswith(prefix):
             return acknowledgment
-    if speak_content and not any(marker in response for marker in ("\x1b", "AGENT TRACE")):
+    if speak_content and not any(marker in response for marker in ("\x1b", "AGENT TRACE", "```", "<", ">")):
         return response[:500]
     return "Your response is ready in the terminal."

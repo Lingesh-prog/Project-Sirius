@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path as FilePath
+from threading import Event
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
@@ -15,7 +16,7 @@ from app.ai.client import AIProviderError
 from app.ai.ollama import OllamaClient
 from app.application.runtime import Runtime
 from app.application.security import COOKIE, SESSION_SECONDS, TRUST_SECONDS, Session, csrf_matches
-from app.application.streaming import command_stream
+from app.application.streaming import command_stream, event_stream
 from app.tools.memory import service as memory
 from app.tools.reminders import service as reminders
 from app.tools.tasks import service as tasks
@@ -429,6 +430,45 @@ def create_app(runtime=None, *, port=8765):
         finally:
             runtime.voice_slot.release()
 
+    def voice_result(session, answer):
+        pending = session.conversation.actions.pending()
+        pending = pending if pending and pending["token"] in answer.text else None
+        text = pending["summary"] if pending else answer.text
+        if answer.transcription:
+            session.history.append({"role": "user", "text": answer.transcription})
+        session.history.append({"role": "assistant", "text": text})
+        runtime.save_context(session)
+        return {"text": text, "feedback": answer.feedback, "authorization": pending}
+
+    @app.post("/api/voice/stream")
+    def voice_stream(session: LocalSession):
+        voice = runtime.voice(session)
+        if voice is None:
+            raise HTTPException(503, "Voice is unavailable. Open Settings for details.")
+        if not runtime.voice_slot.acquire(blocking=False):
+            raise HTTPException(409, "Another voice interaction is active.")
+        if not session.lock.acquire(blocking=False):
+            runtime.voice_slot.release()
+            raise HTTPException(409, "This session is busy.")
+        cancel = Event()
+
+        def work(send, cancellation):
+            answer = voice.run_turn(
+                lambda state: send({"type": "status", "state": voice.phase or state.value}),
+                on_delta=lambda delta: send({"type": "delta", "text": delta}),
+                on_transcription=lambda text: send({"type": "transcription", "text": text}),
+                cancel=cancellation,
+            )
+            if cancellation.is_set():
+                return None
+            return voice_result(session, answer)
+
+        def release():
+            session.lock.release()
+            runtime.voice_slot.release()
+
+        return event_stream(work, release, cancel, {"type": "status", "state": "thinking"})
+
     @app.post("/api/voice/start")
     def voice_start(session: LocalSession):
         voice = runtime.voice(session)
@@ -438,14 +478,7 @@ def create_app(runtime=None, *, port=8765):
             raise HTTPException(409, "Another voice interaction is active.")
         try:
             with session.lock:
-                answer = voice.run_turn()
-                pending = session.conversation.actions.pending()
-                text = pending["summary"] if pending and pending["token"] in answer.text else answer.text
-                if answer.transcription:
-                    session.history.append({"role": "user", "text": answer.transcription})
-                session.history.append({"role": "assistant", "text": text})
-                runtime.save_context(session)
-                return {"text": text, "feedback": answer.feedback, "authorization": pending}
+                return voice_result(session, voice.run_turn())
         finally:
             runtime.voice_slot.release()
 

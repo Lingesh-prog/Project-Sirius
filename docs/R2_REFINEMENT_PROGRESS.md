@@ -18,4 +18,8 @@ Selected pywebview 6.2.1 with the installed Windows Edge WebView2 Runtime. It re
 
 ## R2.4 optional local neural speech
 
-Integrated optional Kokoro ONNX on Python 3.13. Speech engine and three supplied English profiles can be selected per session, with a preview. The CPU model loads only when selected for speech. Audio is held in memory and output is checked for cancellation between frames. SAPI remains the default and fallback when Kokoro cannot synthesize. The full suite passed 518 tests. The optional real model benchmark is in progress and physical speech acceptance remains open. Faster-Whisper and Vosk accuracy have yet to be compared on representative audio. Resume at R2.5 streamed speech.
+Integrated optional Kokoro ONNX on Python 3.13. Speech engine and three supplied English profiles can be selected per session, with a preview. The CPU model loads only when selected for speech. Audio is held in memory and output is checked for cancellation between frames. SAPI remains the default and fallback when Kokoro cannot synthesize. The full suite passed 518 tests. The optional real model benchmark is in progress and physical speech acceptance remains open. Faster-Whisper and Vosk accuracy have yet to be compared on representative audio. R2.4 checkpoint `5351a9b`.
+
+## R2.5 streaming voice
+
+The authenticated microphone stream delivers provisional transcription, response text and states. Plain explanatory deltas feed a bounded sentence queue when spoken content is enabled. Tool requests keep their existing final-response boundary. A split code-fence test and cancellation test confirmed that a queued sentence is dropped on Stop. A separate fake provider waits for first playback before yielding its final text, and that test passes. Playback remains half-duplex. All 521 tests passed. Resume at R2.6 approved window context.

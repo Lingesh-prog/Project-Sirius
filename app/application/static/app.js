@@ -13,6 +13,7 @@ let view = "overview";
 let pending = null;
 let caps = null;
 let voiceRunning = false;
+let voiceAbort = null;
 let handsFreeUntil = 0;
 let handsFreeTimer = null;
 let commandRunning = false;
@@ -249,11 +250,11 @@ async function openView(next, refresh = true) {
   }
 }
 
-async function streamCommand(text, signal, receive) {
-  const response = await fetch("/api/command/stream", {
+async function streamEvents(path, payload, signal, receive) {
+  const response = await fetch(path, {
     method: "POST", credentials: "same-origin", cache: "no-store", signal,
     headers: {"Content-Type": "application/json", "X-Sirius-CSRF": csrf},
-    body: JSON.stringify({text}),
+    body: JSON.stringify(payload),
   });
   if (!response.ok || !response.body) {
     if (response.status === 401) disconnect();
@@ -280,7 +281,7 @@ async function streamCommand(text, signal, receive) {
 }
 
 async function sendCommand(text, desktop = false) {
-  if (commandRunning) return;
+  if (commandRunning || voiceRunning) return;
   commandRunning = true;
   commandAbort = new AbortController();
   let result = null;
@@ -298,7 +299,7 @@ async function sendCommand(text, desktop = false) {
     $(view === "overview" ? "stop-home-command" : "stop-command").hidden = false;
   }
   try {
-    await streamCommand(text, commandAbort.signal, event => {
+    await streamEvents("/api/command/stream", {text}, commandAbort.signal, event => {
       if (event.type === "status") {
         if (event.turn_id) commandTurn = event.turn_id;
         setVoice(event.state);
@@ -482,8 +483,9 @@ function setVoice(state, level = 0) {
 }
 
 async function startVoice() {
-  if (voiceRunning) return;
+  if (voiceRunning || commandRunning || !csrf) return;
   voiceRunning = true;
+  voiceAbort = new AbortController();
   let offerFollowup = false;
   $("mic").disabled = true;
   $("continuous-voice").disabled = true;
@@ -500,17 +502,37 @@ async function startVoice() {
   }, 500);
   try {
     if (caps && !caps.voice.enabled) await api("/api/settings", "PUT", {enabled: true});
-    const result = await api("/api/voice/start", "POST");
+    let result = null;
+    let reply = null;
+    const list = $(view === "overview" ? "home-messages" : "messages");
+    await streamEvents("/api/voice/stream", {}, voiceAbort.signal, event => {
+      if (event.type === "status") setVoice(event.state);
+      if (event.type === "transcription") {
+        setVoice("thinking");
+        list.append(el("li", event.text, "message user"));
+        const row = el("li", undefined, "message assistant");
+        reply = el("p", "");
+        row.append(el("strong", "SIRIUS"), reply);
+        list.append(row);
+      }
+      if (event.type === "delta" && reply) reply.append(document.createTextNode(event.text));
+      if (event.type === "transcription" || event.type === "delta") list.scrollTop = list.scrollHeight;
+      if (event.type === "final") result = event.result;
+      if (event.type === "error") throw Error(event.text);
+      if (event.type === "cancelled" && reply) reply.textContent = "Voice interaction stopped.";
+    });
+    if (!result) return;
     setApproval(result.authorization);
     offerFollowup = !result.authorization && !result.feedback && !/^(No speech|Voice |The local|Microphone)/i.test(result.text);
     feedback(result.feedback || result.text);
     if (view === "overview") await refreshOverview();
     if (view === "conversation") messages(await api("/api/conversation"));
   } catch (error) {
-    feedback(error.message, true);
+    if (error.name !== "AbortError") feedback(error.message, true);
   } finally {
     clearInterval(poll);
     voiceRunning = false;
+    voiceAbort = null;
     $("cancel-mic").hidden = true;
     if (csrf) await refreshCaps().catch(error => feedback(error.message, true));
     if (offerFollowup && !document.hidden && Date.now() < handsFreeUntil) {
@@ -526,7 +548,7 @@ async function startVoice() {
 for (const id of ["quick-command", "chat-command"]) {
   $(id).addEventListener("submit", event => {
     event.preventDefault();
-    if (commandRunning) return;
+    if (commandRunning || voiceRunning) return;
     const input = event.target.elements.text;
     const value = input.value.trim();
     if (!value) return;
@@ -546,7 +568,10 @@ function stopVoiceSession() {
   handsFreeUntil = 0;
   clearTimeout(handsFreeTimer);
   $("stop-voice-session").hidden = true;
-  if (voiceRunning && csrf) api("/api/voice/cancel", "POST").catch(error => feedback(error.message,true));
+  if (voiceRunning && csrf) {
+    voiceAbort?.abort();
+    api("/api/voice/cancel", "POST").catch(error => feedback(error.message,true));
+  }
 }
 
 $("continuous-voice").addEventListener("click", () => {

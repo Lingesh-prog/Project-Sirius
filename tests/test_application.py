@@ -255,6 +255,18 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(b"tasks.add", data)
         self.assertEqual((await self.call("/api/tasks"))[2], [])
 
+    async def test_voice_stream_requires_session_and_csrf_before_microphone(self):
+        self.assertEqual((await self.call("/api/voice/stream", "POST", auth=False))[0], 401)
+        await self.pair()
+        self.assertEqual((await self.call("/api/voice/stream", "POST", csrf=False))[0], 403)
+        self.audio.record.assert_not_called()
+        status, _, payload = await self.call("/api/voice/stream", "POST")
+        self.assertEqual(status, 200)
+        events = [json.loads(line) for line in payload.splitlines()]
+        self.assertIn({"type": "transcription", "text": "list tasks"}, events)
+        self.assertIn("No tasks found.", events[-1]["result"]["text"])
+        self.audio.record.assert_called_once()
+
     async def test_voice_and_research_use_shared_offline_services(self):
         await self.pair()
         caps = (await self.call("/api/capabilities"))[2]
