@@ -35,6 +35,7 @@ class ConversationContext:
         self.personality = None
         self.last_task = None
         self.last_reminder = None
+        self.reminder_draft = None
 
     def __len__(self):
         return len(self._messages)
@@ -71,6 +72,7 @@ class ConversationContext:
         self._messages.clear()
         self.last_task = None
         self.last_reminder = None
+        self.reminder_draft = None
 
     def _append(self, role, text):
         if not isinstance(text, str) or not text.strip():

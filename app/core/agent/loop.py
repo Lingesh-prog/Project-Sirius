@@ -22,6 +22,7 @@ execution cycle with safety boundaries:
 
 import json
 
+from app.ai.client import AIRateLimitError
 from app.ai.stream import CANCELLED, cancelled, collect_reply
 from typing import Any, Callable, List, Optional
 
@@ -133,6 +134,8 @@ class AgentLoop:
                     conversation_history=context.conversation_history,
                     relevant_memories=context.relevant_memories,
                 )
+            except AIRateLimitError:
+                return self._after_progress("The AI provider is rate-limited. Try again shortly.", last_observation)
             except AIError:
                 return self._after_progress("AI assistant is unavailable right now.", last_observation)
             except IndexError:

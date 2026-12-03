@@ -23,6 +23,7 @@ class VoiceState(str, Enum):
 class VoiceTurn:
     text: str
     feedback: str | None = None
+    transcription: str | None = None
 
 
 class VoiceSession:
@@ -37,6 +38,7 @@ class VoiceSession:
         self.conversation = conversation
         self.database_path = database_path
         self.state = VoiceState.IDLE
+        self.phase = None
         self.enabled = config.enabled
         self.speech_enabled = False
         self._cancel = Event()
@@ -95,6 +97,7 @@ class VoiceSession:
 
         def transition(state):
             self.state = state
+            self.phase = None
             if on_state is not None:
                 on_state(state)
 
@@ -108,6 +111,7 @@ class VoiceSession:
             pcm = self.audio.record(self.config.recording_seconds, self._cancel)
             self._check_cancel()
             transition(VoiceState.PROCESSING)
+            self.phase = "transcribing"
             try:
                 text = self.stt.transcribe(pcm, self.config.timeout, self._cancel)
             finally:
@@ -116,13 +120,15 @@ class VoiceSession:
             if not isinstance(text, str) or not text.strip():
                 return VoiceTurn("No speech was recognized.")
             text = text.strip()
+            transcription = None if text.casefold().split()[0] == "confirm" else text[:1000]
+            self.phase = "thinking"
             response = handle_command(
                 text, database_path=self.database_path, ai_client=self.ai_client,
                 conversation=self.conversation, trusted_text=False,
                 record_context=self.config.allow_ai, cancel=self._cancel,
             )
             if self._cancel.is_set():
-                return VoiceTurn(response, "Speech playback cancelled.")
+                return VoiceTurn(response, "Speech playback cancelled.", transcription)
             if self.speech_enabled and self.tts is not None:
                 transition(VoiceState.SPEAKING)
                 try:
@@ -130,11 +136,11 @@ class VoiceSession:
                     self.tts.speak(spoken, self.config.timeout, self._cancel)
                 except (KeyboardInterrupt, VoiceCancelled):
                     self.stop_turn()
-                    return VoiceTurn(response, "Speech playback cancelled.")
+                    return VoiceTurn(response, "Speech playback cancelled.", transcription)
                 except Exception:
                     transition(VoiceState.ERROR)
-                    return VoiceTurn(response, "Speech playback is unavailable. Check voice status.")
-            return VoiceTurn(response)
+                    return VoiceTurn(response, "Speech playback is unavailable. Check voice status.", transcription)
+            return VoiceTurn(response, transcription=transcription)
         except (KeyboardInterrupt, VoiceCancelled):
             self.stop_turn()
             return VoiceTurn("Voice interaction cancelled.")

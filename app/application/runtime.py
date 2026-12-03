@@ -67,15 +67,26 @@ class Runtime:
         active = self.active_ai(session)
         return {"selection": session.ai_selection or "auto", "active": getattr(active, "provider", "configured") if active else "offline",
                 "model": getattr(active, "model", None), "ollama_reachable": ollama, "models": models,
-                "gemini_key_configured": bool(environ.get("SIRIUS_GEMINI_API_KEY", "").strip())}
+                "gemini_key_configured": bool(environ.get("SIRIUS_GEMINI_API_KEY", "").strip())
+                or getattr(active, "provider", None) == "gemini"}
 
-    def select_intelligence(self, session, provider, model):
+    def select_intelligence(self, session, provider, model, gemini_model=None, gemini_key=None):
         from os import environ
         config = dict(environ)
         config["SIRIUS_AI_PROVIDER"] = provider
         if provider == "ollama" and model:
             config["SIRIUS_OLLAMA_MODEL"] = model
-        client = None if provider == "offline" else create_ai_client(config)
+        if provider == "gemini":
+            if gemini_model:
+                config["SIRIUS_GEMINI_MODEL"] = gemini_model
+            if gemini_key:
+                config["SIRIUS_GEMINI_API_KEY"] = gemini_key.strip()
+        try:
+            client = None if provider == "offline" else create_ai_client(config)
+        except AIConfigurationError:
+            if provider != "auto":
+                raise
+            client = None
         session.ai_client, session.ai_selection = client, provider
         if session.voice is not None:
             session.voice.ai_client = client if session.voice.config.allow_ai else None
@@ -199,7 +210,7 @@ class Runtime:
 
 
 def _command_status(text):
-    if text.startswith("AI assistant is unavailable"):
+    if text.startswith(("AI assistant is unavailable", "The AI provider is rate-limited")):
         return "unavailable"
     if text.startswith(("Unknown command", "SIRIUS could not", "That request is not supported", "I could not process")):
         return "error"

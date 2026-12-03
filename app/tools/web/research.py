@@ -225,13 +225,15 @@ class ResearchService:
 _COMMANDS = (
     ("web search ", "search"), ("search the web for ", "search"),
     ("find official documentation for ", "search"), ("web read ", "read"),
+    ("look up ", "search"), ("find some information about ", "research"),
+    ("find information about ", "research"), ("what's the latest on ", "research"),
     ("summarize public webpage ", "read"), ("summarize ", "read"),
     ("web research ", "research"), ("research ", "research"),
 )
 
 
 def research_command(command):
-    lower = command.lower()
+    lower = command.lower().replace(chr(0x2019), "'")
     for prefix, mode in _COMMANDS:
         if lower.startswith(prefix):
             topic = command[len(prefix):].strip()

@@ -32,6 +32,7 @@ class Session:
     voice_lock: Lock = field(default_factory=Lock)
     stream_lock: Lock = field(default_factory=Lock)
     stream_cancel: object = None
+    stream_id: str | None = None
     profile: str = ""
     persist_history: bool = False
     remembered: bool = False

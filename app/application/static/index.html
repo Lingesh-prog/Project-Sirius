@@ -110,8 +110,10 @@
           <h2>Intelligence</h2>
           <label>Provider<select name="provider"><option value="auto">Automatic</option><option value="ollama">Local Ollama</option><option value="gemini">Gemini</option><option value="offline">Offline tools only</option></select></label>
           <label>Installed model<select name="model"><option value="">Automatic model</option></select></label>
+          <label>Gemini model override<input name="gemini_model" placeholder="gemini-3.8-flash" maxlength="120"></label>
+          <label>Gemini key for this session<input name="gemini_key" type="password" autocomplete="off" maxlength="300" placeholder="Optional"></label>
           <p id="intelligence-status" class="subtle"></p>
-          <div class="form-actions"><button class="primary" type="submit">Apply provider</button><a class="text-button" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini key setup</a></div>
+          <div class="form-actions"><button class="primary" type="submit">Apply provider</button><button id="test-provider" class="secondary" type="button">Test connection</button><a class="text-button" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini key setup</a></div>
         </form>
         <form id="settings-form" class="panel record-form">
           <h2>Voice and privacy</h2>

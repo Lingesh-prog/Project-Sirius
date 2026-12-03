@@ -3,6 +3,7 @@
 import json
 from datetime import datetime
 
+from app.ai.client import AIRateLimitError
 from app.ai.prompts import build_tool_system_prompt, personality_instruction
 from app.ai.stream import CANCELLED, cancelled, collect_reply
 from app.core.agent.loop import AgentLoop
@@ -161,6 +162,8 @@ def _explain(command, client, conversation, actions, database, on_delta, cancel)
             "You cannot execute actions in this turn and must never claim to have done so."
         ), conversation_history=conversation.render_transcript() if conversation is not None else None,
            relevant_memories=preference)
+    except AIRateLimitError:
+        return "The AI provider is rate-limited. Try again shortly."
     except Exception:
         return "AI assistant is unavailable right now. Local tasks, reminders and memory still work."
     if cancelled(cancel):
@@ -405,7 +408,13 @@ def _handle_ai_request(command, ai_client, database_path, conversation, agent_tr
     def authorize(tool, arguments):
         nonlocal private
         private = action_kind(tool) in (ActionKind.DESTRUCTIVE, ActionKind.EXTERNAL, ActionKind.CAPTURE)
-        return _authorize(tool, arguments, database_path, actions)
+        approval = _authorize(tool, arguments, database_path, actions)
+        if cancelled(cancel) and actions is not None and approval:
+            pending = actions.pending()
+            if pending and pending["token"] in approval:
+                actions.cancel()
+            return CANCELLED
+        return approval
 
     loop = AgentLoop(
         ai_client=ai_client, tool_registry=registry, database_path=database_path,

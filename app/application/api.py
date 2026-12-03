@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
 from app.ai import AIConfigurationError
 from app.application.runtime import Runtime
@@ -19,7 +19,7 @@ from app.tools.reminders import service as reminders
 from app.tools.tasks import service as tasks
 
 
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 ASSETS = FilePath(__file__).with_name("static")
 MAX_BODY = 16_384
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
@@ -37,6 +37,10 @@ class Input(BaseModel):
 
 class Command(Input):
     text: Message
+
+
+class CommandCancellation(Input):
+    turn_id: str | None = Field(default=None, min_length=16, max_length=16)
 
 
 class Pair(Input):
@@ -73,6 +77,8 @@ class Research(Input):
 class Intelligence(Input):
     provider: Literal["auto", "gemini", "ollama", "offline"]
     model: str | None = Field(default=None, max_length=120)
+    gemini_model: str | None = Field(default=None, max_length=120, pattern=r"^[a-z0-9.-]+$")
+    gemini_key: SecretStr | None = Field(default=None, max_length=300)
 
 
 class Settings(Input):
@@ -233,9 +239,9 @@ def create_app(runtime=None, *, port=8765):
         return command_stream(runtime, session, values.text)
 
     @app.post("/api/command/cancel")
-    def cancel_command(session: LocalSession):
+    def cancel_command(values: CommandCancellation, session: LocalSession):
         with session.stream_lock:
-            if session.stream_cancel is not None:
+            if session.stream_cancel is not None and (values.turn_id is None or values.turn_id == session.stream_id):
                 session.stream_cancel.set()
         return {"status": "cancellation_requested"}
 
@@ -334,9 +340,27 @@ def create_app(runtime=None, *, port=8765):
     def select_intelligence(values: Intelligence, session: LocalSession):
         with session.lock:
             try:
-                return runtime.select_intelligence(session, values.provider, values.model)
+                key = values.gemini_key.get_secret_value() if values.gemini_key is not None else None
+                if key and values.provider != "gemini":
+                    raise HTTPException(422, "Select Gemini before supplying a key.")
+                return runtime.select_intelligence(session, values.provider, values.model, values.gemini_model, key)
             except AIConfigurationError:
                 raise HTTPException(422, "That provider is unavailable. Check your local model or backend API configuration.") from None
+
+    @app.post("/api/intelligence/test")
+    def test_intelligence(session: LocalSession):
+        client = runtime.active_ai(session)
+        if client is None:
+            return {"ok": False, "text": "No intelligence provider is connected."}
+        if not session.lock.acquire(blocking=False):
+            raise HTTPException(409, "A command is already running.")
+        try:
+            answer = client.generate_text("Reply with OK.", system_prompt="This is a short connection check.")
+            return {"ok": bool(answer), "text": "The selected provider responded." if answer else "The provider returned no text."}
+        except Exception:
+            return {"ok": False, "text": "The selected provider could not complete the check."}
+        finally:
+            session.lock.release()
 
     @app.get("/api/settings")
     def settings(session: LocalSession):
@@ -360,7 +384,7 @@ def create_app(runtime=None, *, port=8765):
     @app.get("/api/voice")
     def voice_status(session: LocalSession):
         voice = runtime.voice(session)
-        return {"state": voice.state.value if voice else "idle", "enabled": bool(voice and voice.enabled),
+        return {"state": (voice.phase or voice.state.value) if voice else "idle", "enabled": bool(voice and voice.enabled),
                 "speech": bool(voice and voice.speech_enabled),
                 "level": getattr(voice.audio, "level", 0.0) if voice and isinstance(getattr(voice.audio, "level", 0.0), (int, float)) else 0.0}
 
@@ -395,6 +419,8 @@ def create_app(runtime=None, *, port=8765):
                 answer = voice.run_turn()
                 pending = session.conversation.actions.pending()
                 text = pending["summary"] if pending and pending["token"] in answer.text else answer.text
+                if answer.transcription:
+                    session.history.append({"role": "user", "text": answer.transcription})
                 session.history.append({"role": "assistant", "text": text})
                 runtime.save_context(session)
                 return {"text": text, "feedback": answer.feedback, "authorization": pending}

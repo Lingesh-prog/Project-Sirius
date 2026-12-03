@@ -13,7 +13,7 @@ def is_explanatory(command):
     return text.startswith(("explain ", "can you explain ", "teach me ", "give me an example",
                             "give me a python example", "make it simpler", "what should i learn",
                             "i'm learning ", "i am learning ", "hey sirius", "hello sirius",
-                            "how's it going", "what is the difference between "))
+                            "how's it going", "what is the difference between ", "why ", "how does ", "can you describe "))
 
 
 def local_reply(command, database, context, *, now=None, offline=True):
@@ -39,22 +39,25 @@ def local_reply(command, database, context, *, now=None, offline=True):
                 return f"Made that task {priority.lower()} priority."
             return "That task is no longer available."
     if match := re.fullmatch(r"remind me to (.+?) (?:at )?(\d{1,2}(?::\d\d)?\s*[ap]m)(?: (today|tomorrow))?", text, re.I):
-        at = _time(match[2], now, tomorrow=(match[3] or "").lower() == "tomorrow")
-        if at is None:
-            return "What time should I use? For example, 7 PM."
-        if at <= now and match[3]:
-            return "That time has already passed. What future time should I use?"
-        if at <= now:
-            at += timedelta(days=1)
-        identifier = reminders.create_reminder(match[1], at.isoformat(timespec="minutes"), database)
-        if context is not None:
-            context.last_reminder = identifier
-        return f"I’ll remind you to {match[1]} on {at:%A} at {_display_time(at)}."
+        title = match[1]
+        day = (match[3] or "").lower()
+        if not day and title.casefold().endswith(" tomorrow"):
+            title, day = title[:-9].rstrip(), "tomorrow"
+        return _schedule(title, match[2], database, context, now, day)
+    if context is not None and context.reminder_draft is not None:
+        title, day, expires = context.reminder_draft
+        if now > expires:
+            context.reminder_draft = None
+        elif match := re.fullmatch(r"(?:(?:actually,? )?make (?:it|that) |at )?(\d{1,2}(?::\d\d)?\s*[ap]m)", text, re.I):
+            return _schedule(title, match[1], database, context, now, day)
     if match := re.fullmatch(r"(?:actually,? )?make (?:it|that) (\d{1,2}(?::\d\d)?\s*[ap]m)", text, re.I):
         return _change_reminder(database, context, now, match[1])
     if lower in {"move that reminder to tomorrow", "move it to tomorrow", "move the previous reminder to tomorrow"}:
         return _change_reminder(database, context, now, None)
-    if re.fullmatch(r"remind me to .+ (?:this evening|later|tomorrow|tonight)", lower):
+    if match := re.fullmatch(r"remind me to (.+?) (this evening|later|tomorrow|tonight)", text, re.I):
+        if context is not None:
+            when = {"this evening": "today", "tonight": "today", "tomorrow": "tomorrow"}.get(match[2].lower(), "")
+            context.reminder_draft = (match[1], when, now + timedelta(minutes=5))
         return "What time should I use? Please include AM or PM."
     if match := re.fullmatch(r"remember that i prefer (.+)", text, re.I):
         if len(match[1]) > 500:
@@ -65,6 +68,21 @@ def local_reply(command, database, context, *, now=None, offline=True):
         previous = [value for role, value in context.get_messages() if role == "user"] if context is not None else []
         return f"Most recently, you asked about “{previous[-1]}”." if previous else "There’s no earlier conversation in this session."
     return None
+
+
+def _schedule(title, clock, database, context, now, day):
+    at = _time(clock, now, tomorrow=day == "tomorrow")
+    if at is None:
+        return "What time should I use? For example, 7 PM."
+    if at <= now and day == "today":
+        return "That time has already passed. What future time should I use?"
+    if at <= now:
+        at += timedelta(days=1)
+    identifier = reminders.create_reminder(title, at.isoformat(timespec="minutes"), database)
+    if context is not None:
+        context.last_reminder = identifier
+        context.reminder_draft = None
+    return f"I’ll remind you to {title} on {at:%A} at {_display_time(at)}."
 
 
 def _time(value, base, tomorrow=False):

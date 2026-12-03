@@ -35,6 +35,10 @@ class AIProviderError(AIError):
     """The configured AI provider failed to produce a usable response."""
 
 
+class AIRateLimitError(AIProviderError):
+    """The provider is temporarily limiting requests."""
+
+
 class AIClient(ABC):
     """Minimal provider-independent text-generation interface.
 
@@ -146,7 +150,7 @@ class GeminiClient(AIClient):
 
 def _gemini_failure(error):
     if getattr(error, "code", None) == 429:
-        return AIProviderError("Gemini is rate-limited. Try again shortly.")
+        return AIRateLimitError("Gemini is rate-limited. Try again shortly.")
     return AIProviderError("Gemini could not complete the request.")
 
 

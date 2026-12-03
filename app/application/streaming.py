@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import secrets
 from queue import Empty, Full, Queue
 from threading import Event, Thread
 
@@ -17,6 +18,7 @@ def command_stream(runtime, session, text):
             raise HTTPException(409, "A command is already running in this session.")
         cancel = Event()
         session.stream_cancel = cancel
+        turn_id = session.stream_id = secrets.token_hex(8)
 
     events = Queue(maxsize=32)
     finished = Event()
@@ -41,6 +43,7 @@ def command_stream(runtime, session, text):
             finished.set()
             with session.stream_lock:
                 session.stream_cancel = None
+                session.stream_id = None
                 session.lock.release()
 
     try:
@@ -48,12 +51,14 @@ def command_stream(runtime, session, text):
     except RuntimeError:
         with session.stream_lock:
             session.stream_cancel = None
+            session.stream_id = None
             session.lock.release()
         raise HTTPException(503, "SIRIUS could not start a command worker.") from None
 
     async def body():
         try:
-            yield _line({"type": "status", "state": "researching" if research_command(text) else "thinking"})
+            yield _line({"type": "status", "state": "researching" if research_command(text) else "thinking",
+                         "turn_id": turn_id})
             while not finished.is_set() or not events.empty():
                 if cancel.is_set():
                     yield _line({"type": "cancelled"})

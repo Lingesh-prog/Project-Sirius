@@ -181,6 +181,24 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.call("/api/logout", "POST"))[0], 200)
         self.assertEqual((await self.call("/api/session"))[0], 401)
 
+    async def test_provider_settings_do_not_return_or_echo_session_key(self):
+        await self.pair()
+        with mock.patch("app.application.runtime.create_ai_client") as create, mock.patch(
+            "app.application.runtime.installed_models", return_value=("qwen2.5:7b",)
+        ):
+            provider = create.return_value
+            provider.provider = "gemini"
+            provider.model = "gemini-3.8-flash"
+            provider.generate_text.return_value = "OK"
+            status, _, payload = await self.call("/api/intelligence", "PUT", {
+                "provider": "gemini", "gemini_key": "synthetic-key", "gemini_model": "gemini-3.8-flash",
+            })
+            self.assertEqual(status, 200)
+            self.assertEqual(create.call_args.args[0]["SIRIUS_GEMINI_API_KEY"], "synthetic-key")
+            self.assertNotIn("synthetic-key", repr(payload))
+            self.assertTrue((await self.call("/api/intelligence/test", "POST"))[2]["ok"])
+            provider.generate_text.assert_called_once_with("Reply with OK.", system_prompt="This is a short connection check.")
+
     async def test_browser_history_is_opt_in_and_can_be_cleared(self):
         await self.pair()
         session = self.runtime.sessions.authenticate(self.cookie.split("=", 1)[1])
@@ -226,7 +244,11 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
         await self.pair()
         streaming = asyncio.create_task(self.call("/api/command/stream", "POST", {"text":"Please add an agenda item"}))
         self.assertTrue(await asyncio.to_thread(started.wait, 2))
-        response = await self.call("/api/command/cancel", "POST")
+        stale = await self.call("/api/command/cancel", "POST", {"turn_id": "0000000000000000"})
+        self.assertEqual(stale[0], 200)
+        session = self.runtime.sessions.authenticate(self.cookie.split("=", 1)[1])
+        self.assertFalse(session.stream_cancel.is_set())
+        response = await self.call("/api/command/cancel", "POST", {"turn_id": session.stream_id})
         self.assertEqual(response[0], 200)
         _, _, data = await streaming
         self.assertIn(b'"cancelled"', data)

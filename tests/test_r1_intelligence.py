@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from app.ai.client import AIConfigurationError, create_interactive_client
+from app.ai.client import AIConfigurationError, AIRateLimitError, create_interactive_client
 from app.ai.ollama import OllamaClient, installed_models
 from app.core.assistant import handle_command
 from app.core.conversation import ConversationContext
@@ -21,6 +21,13 @@ class Reply(io.BytesIO):
 
 
 class IntelligenceTests(unittest.TestCase):
+    def test_conversation_reports_rate_limit_without_provider_details(self):
+        provider = mock.Mock()
+        provider.generate_text.side_effect = AIRateLimitError("private quota identifier")
+        reply = handle_command("Explain computational complexity", ai_client=provider)
+        self.assertIn("rate-limited", reply)
+        self.assertNotIn("private quota", reply)
+
     def test_auto_selects_only_installed_local_model(self):
         with mock.patch("app.ai.ollama.installed_models", return_value=("qwen2.5:7b",)):
             client = create_interactive_client({})
@@ -86,4 +93,7 @@ class IntelligenceTests(unittest.TestCase):
             self.assertIn("Which reminder", local_reply("Actually, make that 8 PM.", db, ConversationContext(), now=now))
             self.assertIn("8:00 PM", local_reply("Actually, make that 8 PM.", db, session, now=now))
             self.assertEqual(list_reminders(db)[0][2], "2030-05-04T20:00")
+            self.assertIn("What time", local_reply("Remind me to read this evening.", db, session, now=now))
+            self.assertIn("read", local_reply("At 9 PM.", db, session, now=now))
+            self.assertIsNone(session.reminder_draft)
             self.assertIn("study databases", handle_command("What’s pending?".replace("’", "'"), db, conversation=session))

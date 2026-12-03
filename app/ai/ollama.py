@@ -6,7 +6,7 @@ import socket
 import time
 from threading import Event, Thread
 
-from app.ai.client import AIClient, AIConfigurationError, AIProviderError, _compose_input
+from app.ai.client import AIClient, AIConfigurationError, AIProviderError, AIRateLimitError, _compose_input
 
 
 _MAX_REPLY = 65536
@@ -90,6 +90,8 @@ class OllamaClient(AIClient):
             monitor.start()
             client.request("POST", "/api/chat", body, {"Content-Type": "application/json"})
             with client.getresponse() as reply:
+                if reply.status == 429:
+                    raise AIRateLimitError("The local provider is rate-limited.")
                 if reply.status != 200:
                     raise AIProviderError("Ollama could not run the selected local model.")
                 size = 0

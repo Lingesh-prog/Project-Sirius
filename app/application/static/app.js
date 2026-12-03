@@ -17,6 +17,7 @@ let handsFreeUntil = 0;
 let handsFreeTimer = null;
 let commandRunning = false;
 let commandAbort = null;
+let commandTurn = null;
 let seenReminders = new Set();
 let latestResearch = null;
 let retryQuestion = "";
@@ -298,7 +299,10 @@ async function sendCommand(text, desktop = false) {
   }
   try {
     await streamCommand(text, commandAbort.signal, event => {
-      if (event.type === "status") setVoice(event.state);
+      if (event.type === "status") {
+        if (event.turn_id) commandTurn = event.turn_id;
+        setVoice(event.state);
+      }
       if (event.type === "delta" && answer) {
         if (answer.textContent === "Working on it…") answer.textContent = "";
         answer.append(document.createTextNode(event.text));
@@ -332,6 +336,7 @@ async function sendCommand(text, desktop = false) {
   } finally {
     commandRunning = false;
     commandAbort = null;
+    commandTurn = null;
     $("stop-command").hidden = true;
     $("stop-home-command").hidden = true;
     setVoice(pending ? "awaiting approval" : "idle");
@@ -341,8 +346,9 @@ async function sendCommand(text, desktop = false) {
 for (const id of ["stop-command", "stop-home-command"]) $(id).addEventListener("click", () => {
   const controller = commandAbort;
   if (!controller) return;
+  const turn_id = commandTurn;
   controller.abort();
-  api("/api/command/cancel", "POST").catch(() => {});
+  if (turn_id) api("/api/command/cancel", "POST", {turn_id}).catch(() => {});
 });
 
 function button(text, action, css = "secondary") {
@@ -622,11 +628,27 @@ $("stop-preview").addEventListener("click", () => {
 $("intelligence-form").addEventListener("submit", async event => {
   event.preventDefault();
   try {
-    await api("/api/intelligence", "PUT", Object.fromEntries(new FormData(event.target)));
+    const settings = Object.fromEntries(new FormData(event.target));
+    settings.gemini_model = settings.gemini_model.trim() || null;
+    settings.gemini_key = settings.gemini_key.trim() || null;
+    event.target.elements.gemini_key.value = "";
+    await api("/api/intelligence", "PUT", settings);
     await settings();
     feedback("Intelligence settings updated.");
   } catch (error) {
     feedback(error.message, true);
+  }
+});
+$("test-provider").addEventListener("click", async () => {
+  $("test-provider").disabled = true;
+  feedback("Checking provider connection…");
+  try {
+    const result = await api("/api/intelligence/test", "POST");
+    feedback(result.text, !result.ok);
+  } catch (error) {
+    feedback(error.message, true);
+  } finally {
+    $("test-provider").disabled = false;
   }
 });
 $("clear-conversation").addEventListener("click", async () => {

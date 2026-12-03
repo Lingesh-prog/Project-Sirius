@@ -6,6 +6,7 @@ import ctypes
 import json
 import os
 import socket
+import statistics
 import subprocess
 import tempfile
 import time
@@ -135,6 +136,21 @@ def smoke(edge, output):
                              + ";document.querySelector('#pair-form').requestSubmit()")
                 wait_for(lambda: client.value("document.querySelector('#pending-count').textContent === '3'"))
                 client.screenshot(output / "sirius-desktop.png")
+                acknowledgements = []
+                for _ in range(9):
+                    elapsed_ms = client.value("(async () => {"
+                        "const start = performance.now();"
+                        "document.querySelector('#quick-text').value = 'list tasks';"
+                        "document.querySelector('#quick-command').requestSubmit();"
+                        "await new Promise(requestAnimationFrame);"
+                        "return document.querySelector('#home-messages .user') ? performance.now() - start : null;"
+                        "})()")
+                    if elapsed_ms is None:
+                        raise AssertionError("The pending message was not visible by the next frame.")
+                    acknowledgements.append(elapsed_ms)
+                    wait_for(lambda: client.value("document.querySelector('#stop-home-command').hidden"))
+                print(f"Browser acknowledgement: {statistics.median(acknowledgements):.1f} ms median, "
+                      f"{max(acknowledgements):.1f} ms p95 over nine scripted turns.")
                 client.value("document.querySelector('[data-view=tasks]').click()")
                 wait_for(lambda: client.value("document.querySelector('#tasks-list').textContent.includes('Outline')"))
                 client.value("document.querySelector('#tasks-form [name=title]').value='Browser regression';"
