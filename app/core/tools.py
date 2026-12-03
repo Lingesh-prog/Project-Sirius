@@ -136,6 +136,18 @@ SAFE_AUTOMATION_APPS = {
     "calculator": {"display_name": "Calculator", "executable": "calc.exe"},
 }
 
+OPTIONAL_AUTOMATION_APPS = {
+    "vscode": {"display_name": "Visual Studio Code", "executable": "Code.exe"},
+    "browser": {"display_name": "default browser", "executable": None},
+}
+
+
+def normalize_app_name(name):
+    name = " ".join(name.casefold().split())
+    return {"vs code": "vscode", "visual studio code": "vscode", "default browser": "browser",
+            "my browser": "browser", "calc": "calculator"}.get(name, name)
+
+
 # The only URL schemes the automation layer may open; every other scheme
 # (file, javascript, data, custom protocol handlers, ...) is rejected before
 # any OS call happens.
@@ -340,11 +352,12 @@ def _coerce_argument(tool, name, kind, value):
             raise ToolValidationError(
                 f"Argument '{name}' of '{tool}' must be an application name."
             )
-        identifier = value.strip().lower()
-        if identifier not in SAFE_AUTOMATION_APPS:
+        identifier = normalize_app_name(value)
+        known = SAFE_AUTOMATION_APPS | OPTIONAL_AUTOMATION_APPS
+        if identifier not in known:
             allowed = ", ".join(
                 f"{info['display_name']} ({app_name})"
-                for app_name, info in sorted(SAFE_AUTOMATION_APPS.items())
+                for app_name, info in sorted(known.items())
             )
             raise ToolValidationError(
                 f"Argument '{name}' of '{tool}' must be one of the applications "

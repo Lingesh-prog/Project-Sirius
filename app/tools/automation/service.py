@@ -21,7 +21,8 @@ import sys
 from pathlib import Path
 import webbrowser
 
-from app.core.tools import SAFE_AUTOMATION_APPS, TOOL_AUTOMATION_OPEN_URL, validate_tool_request
+from app.core.tools import (OPTIONAL_AUTOMATION_APPS, SAFE_AUTOMATION_APPS, TOOL_AUTOMATION_OPEN_URL,
+                            normalize_app_name, validate_tool_request)
 
 
 def open_url(url, open_url_fn=None):
@@ -41,17 +42,20 @@ def open_url(url, open_url_fn=None):
         return False
 
 
-def launch_app(app, launch_fn=None):
+def launch_app(app, launch_fn=None, *, approved_apps=()):
     """Start one allowlisted application through its fixed executable.
 
     Returns True on success and False when launching failed. Raises
     ValueError for any identifier that is not on the safe allowlist.
     """
-    canonical = _require_allowed_app(app)
-    executable = SAFE_AUTOMATION_APPS[canonical]["executable"]
-    launcher = launch_fn if launch_fn is not None else _launch_executable
+    canonical = _require_allowed_app(app, approved_apps)
     try:
-        return bool(launcher(executable))
+        if canonical == "browser":
+            return bool((launch_fn or _open_in_browser)("about:blank"))
+        if canonical == "vscode":
+            return bool((launch_fn or _launch_vscode)(OPTIONAL_AUTOMATION_APPS[canonical]["executable"]))
+        executable = SAFE_AUTOMATION_APPS[canonical]["executable"]
+        return bool((launch_fn or _launch_executable)(executable))
     except Exception:
         return False
 
@@ -63,14 +67,14 @@ def _require_allowed_url(url):
     validate_tool_request(TOOL_AUTOMATION_OPEN_URL, {"url": url})
 
 
-def _require_allowed_app(app):
+def _require_allowed_app(app, approved_apps=()):
     """Re-check the allowlist at the OS boundary; return the canonical id."""
     if not isinstance(app, str):
         raise ValueError(
             "That application is not on the SIRIUS automation allowlist."
         )
-    canonical = app.strip().lower()
-    if canonical not in SAFE_AUTOMATION_APPS:
+    canonical = normalize_app_name(app)
+    if canonical not in SAFE_AUTOMATION_APPS and not (canonical in OPTIONAL_AUTOMATION_APPS and canonical in approved_apps):
         raise ValueError(
             "That application is not on the SIRIUS automation allowlist."
         )
@@ -80,6 +84,28 @@ def _require_allowed_app(app):
 def _open_in_browser(url):
     """Default browser opener; kept separate so tests can inject a fake."""
     return webbrowser.open(url)
+
+
+def _launch_vscode(executable):
+    if sys.platform != "win32" or executable != "Code.exe":
+        return False
+    locations = (("ProgramFiles", ()), ("LOCALAPPDATA", ("Programs",)))
+    for variable, parent in locations:
+        setting = os.environ.get(variable)
+        if not setting:
+            continue
+        base = Path(setting)
+        if not base.is_absolute() or len(base.drive) != 2 or base.drive[1] != ":":
+            continue
+        folder = base.joinpath(*parent, "Microsoft VS Code")
+        try:
+            candidate = (folder / executable).resolve(strict=True)
+        except OSError:
+            continue
+        if candidate.parent == folder.resolve() and candidate.name.casefold() == "code.exe" and candidate.is_file():
+            os.startfile(str(candidate))
+            return True
+    return False
 
 
 def _launch_executable(executable):

@@ -52,4 +52,8 @@ Overview now opens on a live conversation and composer. The voice panel and dail
 
 ## R1.6 activation and sessions
 
-Trusted browser mode is explicit and lasts seven days. The database stores only a hash of the browser token, and resume generates a new CSRF token and fresh action permissions. Sign-out revokes trust. Opted-in local conversation can resume with that browser. An explicit hands-free session alternates listening and playback for up to 60 seconds, with Stop and visibility handling. Ctrl+Shift+Space operates within the focused browser page. A tested custom wake-word model, global hotkey and tray were outside this checkpoint. The suite passed 508 tests.
+Trusted browser mode is explicit and lasts seven days. The database stores only a hash of the browser token, and resume generates a new CSRF token and fresh action permissions. Sign-out revokes trust. Opted-in local conversation can resume with that browser. An explicit hands-free session alternates listening and playback for up to 60 seconds, with Stop and visibility handling. Ctrl+Shift+Space operates within the focused browser page. A tested custom wake-word model, global hotkey and tray were outside this checkpoint. The suite passed 508 tests. R1.6 checkpoint `945b4cb`.
+
+## R1.7 computer control
+
+Typed natural requests resolve built-in launch aliases and selected-window actions. Optional browser and VS Code launches need a session allowlist setting and a separate confirmation. The native resolver accepts only fixed executable names and standard install locations. Revoking a launch prevents an outstanding proposal from dispatching. The default browser opens a fixed blank page. The suite passed 509 tests, and both Edge viewports passed again. No real launch, keyboard input or screenshot capture was used. The coding-workspace shortcut proposes the fixed VS Code app, without arbitrary workspace paths or bundled privileges. Next is the final integrated release check.

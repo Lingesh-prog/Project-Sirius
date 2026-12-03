@@ -54,6 +54,25 @@ class IntelligenceTests(unittest.TestCase):
         self.assertNotIn("Tool catalog", kwargs["system_prompt"])
         self.assertEqual(provider.generate_text.call_count, 2)
 
+    def test_natural_desktop_alias_requires_allowlist_and_confirmation(self):
+        session = ConversationContext()
+        with mock.patch("app.tools.automation.service._launch_vscode", return_value=True) as launch:
+            self.assertIn("Enable Visual Studio Code", handle_command("Open VS Code.", conversation=session))
+            self.assertIn("trusted", handle_command("desktop apps vscode on", conversation=session, trusted_text=False))
+            handle_command("desktop apps vscode on", conversation=session)
+            proposal = handle_command("Open my coding workspace.", conversation=session)
+            self.assertIn("Approve automation.launch_app", proposal)
+            launch.assert_not_called()
+            token = session.actions.pending()["token"]
+            self.assertIn("trusted", handle_command("confirm " + token, conversation=session, trusted_text=False))
+            self.assertEqual(handle_command("confirm " + token, conversation=session), "Launching Visual Studio Code.")
+            launch.assert_called_once_with("Code.exe")
+            handle_command("Open VS Code.", conversation=session)
+            token = session.actions.pending()["token"]
+            handle_command("desktop apps vscode off", conversation=session)
+            self.assertIn("revoked", handle_command("confirm " + token, conversation=session))
+            launch.assert_called_once()
+
     def test_offline_task_and_reminder_followups_use_session_targets(self):
         with tempfile.TemporaryDirectory() as folder:
             db = Path(folder) / "test.db"

@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from app.core.tools import (
     DESTRUCTIVE_TOOLS,
+    OPTIONAL_AUTOMATION_APPS,
     SAFE_AUTOMATION_APPS,
     TOOL_ARGUMENT_SPECS,
     TOOL_AUTOMATION_LAUNCH_APP,
@@ -206,7 +207,7 @@ def _format_memories(memories):
     return "\n".join(lines)
 
 
-def build_default_registry() -> ToolRegistry:
+def build_default_registry(*, approved_apps=()) -> ToolRegistry:
     """Construct a ToolRegistry containing all 27 standard SIRIUS tools."""
     registry = ToolRegistry()
 
@@ -456,12 +457,14 @@ def build_default_registry() -> ToolRegistry:
     def _exec_launch_app(args, database_path=None):
         app = args["app"]
         try:
-            launched = automation_service.launch_app(app)
+            launched = automation_service.launch_app(app, approved_apps=approved_apps)
         except ValueError as error:
             return f"Application not launched. {error}"
-        display_name = SAFE_AUTOMATION_APPS.get(app, {}).get("display_name", app)
+        display_name = (SAFE_AUTOMATION_APPS | OPTIONAL_AUTOMATION_APPS).get(app, {}).get("display_name", app)
         if launched:
             return f"Launching {display_name}."
+        if app in OPTIONAL_AUTOMATION_APPS:
+            return ActionFailure(f"Could not launch {display_name}. Check whether it is installed on this laptop.")
         return ActionFailure(f"Could not launch {display_name}.")
 
     registry.register(
@@ -469,7 +472,7 @@ def build_default_registry() -> ToolRegistry:
             name=TOOL_AUTOMATION_LAUNCH_APP,
             description=(
                 "Launch one of the allowlisted applications "
-                "(currently Notepad and Calculator)."
+                "(Notepad, Calculator, and optional session-approved applications)."
             ),
             argument_spec=TOOL_ARGUMENT_SPECS[TOOL_AUTOMATION_LAUNCH_APP],
             safety_tier=SafetyTier.STATE_MODIFYING,

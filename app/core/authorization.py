@@ -47,6 +47,7 @@ class ActionSession:
         self.desktop_enabled = False
         self.desktop_target = None
         self.share_memory = False
+        self.approved_apps = ()
 
     def propose(self, name, summary, execute):
         token = secrets.token_hex(8)

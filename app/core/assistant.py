@@ -16,7 +16,7 @@ from app.core.memory_context import collect_relevant_memories
 from app.core.natural import is_explanatory, local_reply
 from app.core.response_handler import _is_attempted_tool_call
 from app.core.tool_registry import build_default_registry
-from app.core.tools import build_tool_catalog
+from app.core.tools import OPTIONAL_AUTOMATION_APPS, SAFE_AUTOMATION_APPS, build_tool_catalog, normalize_app_name
 from app.tools.desktop import service as desktop
 from app.tools.memory import service as memory_service
 from app.tools.reminders import service as reminder_service
@@ -108,6 +108,8 @@ def handle_command(
         control = _control(command, actions, trusted_text)
         if control is not None:
             return control
+        if (desktop_reply := _natural_desktop(command, database_path, actions, trusted_text)) is not None:
+            return desktop_reply
         intent = route_command(command)
         handled = _deterministic(intent, command, database_path, actions)
         if handled is not None:
@@ -168,6 +170,34 @@ def _explain(command, client, conversation, actions, database, on_delta, cancel)
     return reply.strip()
 
 
+def _natural_desktop(command, database_path, actions, trusted_text):
+    text = command.casefold().strip().rstrip(".?!").removeprefix("please ")
+    if text == "open my coding workspace":
+        text = "open vscode"
+    approved_apps = actions.approved_apps if actions is not None else ()
+    if text.startswith("open "):
+        app = normalize_app_name(text[5:])
+        if app in SAFE_AUTOMATION_APPS or app in OPTIONAL_AUTOMATION_APPS:
+            tool = build_default_registry(approved_apps=approved_apps).get("automation.launch_app")
+            return _authorize(tool, {"app": app}, database_path, actions)
+    if text in {"show me which applications are open", "what windows are open"}:
+        return _control("desktop windows", actions, trusted_text)
+    action = {"minimize this window": "desktop.minimize_window",
+              "switch to my coding window": "desktop.focus_window",
+              "take a screenshot of the approved window": "desktop.capture_screen"}.get(text)
+    if not action:
+        return None
+    if actions is None or not actions.desktop_enabled:
+        return "Enable desktop access before requesting a window action."
+    target = actions.desktop_target
+    if target is None:
+        return "Select the intended window under Computer control first."
+    if text == "switch to my coding window" and not any(name in target.title.casefold() for name in ("visual studio code", "vscode", "- code")):
+        return "The approved window does not match that coding workspace. Select it under Computer control."
+    args = {} if action == "desktop.capture_screen" else {"window": target.title}
+    return _authorize(build_default_registry().get(action), args, database_path, actions)
+
+
 def _control(command, actions, trusted_text):
     fields = command.split(maxsplit=1)
     control = fields[0]
@@ -198,6 +228,15 @@ def _control(command, actions, trusted_text):
         return f"Desktop capability: {desktop.capability_status()}. Session access: {'on' if enabled else 'off'}."
     if not trusted_text or actions is None:
         return "Change desktop settings through trusted session text."
+    if option == "apps":
+        app, _, state = target.casefold().rpartition(" ")
+        identifier = normalize_app_name(app)
+        if identifier not in OPTIONAL_AUTOMATION_APPS or state not in {"on", "off"}:
+            return "Choose desktop apps vscode on/off or desktop apps browser on/off."
+        approved = set(actions.approved_apps)
+        approved.add(identifier) if state == "on" else approved.discard(identifier)
+        actions.approved_apps = tuple(sorted(approved))
+        return f"{identifier} access is {state}. Launches still require confirmation."
     if option == "off":
         actions.desktop_enabled = False
         actions.desktop_target = None
@@ -301,6 +340,9 @@ def _authorize(tool, arguments, database_path, actions):
     }
     foreground = desktop.foreground_handle() if prepare_input else None
     arguments = tool.validate(arguments)
+    app = arguments.get("app") if tool.name == "automation.launch_app" else None
+    if app in OPTIONAL_AUTOMATION_APPS and app not in actions.approved_apps:
+        return f"Enable {OPTIONAL_AUTOMATION_APPS[app]['display_name']} in Computer control first."
     scope = f" for approved window {json.dumps(target.title)}" if target else ""
     summary = f"Approve {tool.name}{scope} with {json.dumps(arguments, sort_keys=True)}?"
     if prepare_input:
@@ -319,6 +361,8 @@ def _authorize(tool, arguments, database_path, actions):
                 break
 
     def execute():
+        if app in OPTIONAL_AUTOMATION_APPS and app not in actions.approved_apps:
+            return "Application approval was revoked."
         if target is None:
             return tool.execute(arguments, database_path)
         if not actions.desktop_enabled or actions.desktop_target != target:
@@ -338,7 +382,7 @@ def _handle_ai_request(command, ai_client, database_path, conversation, agent_tr
     allowed = set()
     share_memory = actions is not None and actions.share_memory
     desktop_enabled = actions is not None and actions.desktop_enabled and desktop.capability_status() == "available"
-    registry = build_default_registry()
+    registry = build_default_registry(approved_apps=actions.approved_apps if actions is not None else ())
     for tool in registry.list_tools():
         if tool.name.startswith("desktop.") and not desktop_enabled:
             registry.unregister(tool.name)

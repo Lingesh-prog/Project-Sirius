@@ -191,6 +191,7 @@ async function refreshCaps() {
     (caps.desktop.target ? " · " + caps.desktop.target : "");
   $("desktop-toggle").textContent = caps.desktop.enabled ? "Disable desktop access" : "Enable desktop access";
   $("desktop-windows").disabled = !caps.desktop.enabled;
+  for (const name of ["vscode", "browser"]) $("approve-" + name).checked = caps.desktop.approved_apps.includes(name);
   $("desktop-target").querySelector("button").disabled = !caps.desktop.enabled;
   $("diagnostics").textContent = (caps.ai ? "Gemini configured" : "Gemini unavailable") + " · " + web + " · " + caps.voice.available;
   $("mobile-status").textContent = caps.mobile;
@@ -574,6 +575,10 @@ $("remember-browser").addEventListener("click", async () => {
 });
 $("desktop-toggle").addEventListener("click", () => sendCommand(caps?.desktop.enabled ? "desktop off" : "desktop on", true));
 $("desktop-windows").addEventListener("click", () => sendCommand("desktop windows", true));
+for (const name of ["vscode", "browser"]) {
+  $("approve-" + name).addEventListener("change", event =>
+    sendCommand("desktop apps " + name + (event.target.checked ? " on" : " off"), true));
+}
 $("desktop-target").addEventListener("submit", event => {
   event.preventDefault();
   sendCommand("desktop select " + event.target.elements.title.value.trim(), true);
