@@ -14,6 +14,7 @@ let pending = null;
 let caps = null;
 let voiceRunning = false;
 let voiceAbort = null;
+let voiceTurn = null;
 let handsFreeUntil = 0;
 let handsFreeTimer = null;
 let commandRunning = false;
@@ -67,6 +68,8 @@ function disconnect() {
   seenReminders = new Set();
   setApproval(null);
   $("sign-out").hidden = true;
+  $("extra-pairing-code").hidden = true;
+  $("extra-pairing-code").textContent = "";
   $("mic").disabled = true;
   for (const id of ["messages", "home-messages", "tasks-list", "reminders-list", "memory-list", "research-results", "activity", "upcoming"]) {
     $(id).replaceChildren();
@@ -193,9 +196,10 @@ async function refreshCaps() {
     (caps.desktop.target ? " · " + caps.desktop.target : "");
   $("desktop-toggle").textContent = caps.desktop.enabled ? "Disable desktop access" : "Enable desktop access";
   $("desktop-windows").disabled = !caps.desktop.enabled;
+  $("screen-review").disabled = !caps.desktop.enabled || !caps.desktop.target;
   for (const name of ["vscode", "browser"]) $("approve-" + name).checked = caps.desktop.approved_apps.includes(name);
   $("desktop-target").querySelector("button").disabled = !caps.desktop.enabled;
-  $("diagnostics").textContent = (caps.ai ? "Gemini configured" : "Gemini unavailable") + " · " + web + " · " + caps.voice.available;
+  $("diagnostics").textContent = (caps.ai ? "Intelligence: " + (caps.ai_provider || "configured") : "Intelligence: offline tools") + " · " + web + " · " + caps.voice.available;
   $("mobile-status").textContent = caps.mobile;
   $("voice-caption").textContent = caps.voice.ready
     ? (caps.voice.enabled ? "Manual recording is ready." : "Starting voice enables the microphone for this session.")
@@ -234,6 +238,10 @@ async function refreshView() {
 }
 
 async function openView(next, refresh = true) {
+  if (next !== "settings") {
+    $("extra-pairing-code").hidden = true;
+    $("extra-pairing-code").textContent = "";
+  }
   view = next;
   for (const section of document.querySelectorAll(".view")) section.hidden = section.id !== next;
   for (const button of document.querySelectorAll("[data-view]")) {
@@ -344,13 +352,14 @@ async function sendCommand(text, desktop = false) {
   }
 }
 
-for (const id of ["stop-command", "stop-home-command"]) $(id).addEventListener("click", () => {
+function stopTypedCommand() {
   const controller = commandAbort;
   if (!controller) return;
   const turn_id = commandTurn;
   controller.abort();
   if (turn_id) api("/api/command/cancel", "POST", {turn_id}).catch(() => {});
-});
+}
+for (const id of ["stop-command", "stop-home-command"]) $(id).addEventListener("click", stopTypedCommand);
 
 function button(text, action, css = "secondary") {
   const node = el("button", text, css);
@@ -452,8 +461,10 @@ async function settings() {
   ]);
   const choice = $("intelligence-form").elements;
   choice.provider.value = intelligence.selection;
+  choice.local_fallback.checked = intelligence.local_fallback;
   choice.model.replaceChildren(new Option("Automatic model", ""), ...intelligence.models.map(model => new Option(model, model)));
   if (intelligence.active === "ollama") choice.model.value = intelligence.model;
+  else if (intelligence.fallback_model) choice.model.value = intelligence.fallback_model;
   choice.keep_alive.value = intelligence.keep_alive ?? "";
   $("warm-provider").disabled = intelligence.active !== "ollama" || !intelligence.keep_alive;
   $("intelligence-status").textContent = (intelligence.active === "offline" ? "Offline tools active." : "Active: " + intelligence.active + (intelligence.model ? " · " + intelligence.model : "") + ".")
@@ -464,11 +475,11 @@ async function settings() {
   form.elements.microphone.replaceChildren(new Option("Default system input", ""),
     ...devices.microphones.map(device => new Option(device.name, device.id)));
   $("system-voices").replaceChildren(...devices.voices.map(voiceName => new Option(voiceName, voiceName)));
-  for (const name of ["enabled", "speech", "allow_ai", "speak_content"]) form.elements[name].checked = Boolean(voice && voice[name]);
+  for (const name of ["enabled", "speech", "allow_ai", "speak_content", "speak_typed"]) form.elements[name].checked = Boolean(voice && voice[name]);
   form.elements.memory_sharing.checked = capabilities.memory_sharing;
   form.elements.persist_history.checked = persist_history;
   form.elements.personality.value = personality || "calm";
-  for (const name of ["rate", "volume", "voice_name", "microphone", "silence", "tts_provider", "neural_voice"]) {
+  for (const name of ["rate", "volume", "voice_name", "microphone", "silence", "tts_provider", "neural_voice", "piper_voice"]) {
     if (voice) form.elements[name].value = voice[name] ?? "";
   }
 }
@@ -506,7 +517,10 @@ async function startVoice() {
     let reply = null;
     const list = $(view === "overview" ? "home-messages" : "messages");
     await streamEvents("/api/voice/stream", {}, voiceAbort.signal, event => {
-      if (event.type === "status") setVoice(event.state);
+      if (event.type === "status") {
+        if (event.turn_id) voiceTurn = event.turn_id;
+        setVoice(event.state);
+      }
       if (event.type === "transcription") {
         setVoice("thinking");
         list.append(el("li", event.text, "message user"));
@@ -533,6 +547,7 @@ async function startVoice() {
     clearInterval(poll);
     voiceRunning = false;
     voiceAbort = null;
+    voiceTurn = null;
     $("cancel-mic").hidden = true;
     if (csrf) await refreshCaps().catch(error => feedback(error.message, true));
     if (offerFollowup && !document.hidden && Date.now() < handsFreeUntil) {
@@ -569,8 +584,9 @@ function stopVoiceSession() {
   clearTimeout(handsFreeTimer);
   $("stop-voice-session").hidden = true;
   if (voiceRunning && csrf) {
+    const turn_id = voiceTurn;
     voiceAbort?.abort();
-    api("/api/voice/cancel", "POST").catch(error => feedback(error.message,true));
+    if (turn_id) api("/api/voice/cancel", "POST", {turn_id}).catch(error => feedback(error.message,true));
   }
 }
 
@@ -587,9 +603,9 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && handsFreeUntil) stopVoiceSession();
 });
 window.addEventListener("pagehide", () => {
-  if (!voiceRunning || !csrf) return;
+  if (!voiceRunning || !voiceTurn || !csrf) return;
   fetch("/api/voice/cancel", {method:"POST", keepalive:true, credentials:"same-origin",
-    headers:{"Content-Type":"application/json","X-Sirius-CSRF":csrf}, body:"{}"}).catch(() => {});
+    headers:{"Content-Type":"application/json","X-Sirius-CSRF":csrf}, body:JSON.stringify({turn_id: voiceTurn})}).catch(() => {});
 });
 document.addEventListener("keydown", event => {
   if (event.code !== "Space" || !event.ctrlKey || !event.shiftKey || event.repeat || event.altKey || !csrf) return;
@@ -627,9 +643,11 @@ $("settings-form").addEventListener("submit", async event => {
       rate: Number(controls.rate.value), volume: Number(controls.volume.value),
       voice_name: controls.voice_name.value.trim() || null, memory_sharing: controls.memory_sharing.checked,
       tts_provider: controls.tts_provider.value, neural_voice: controls.neural_voice.value,
+      piper_voice: controls.piper_voice.value,
       microphone: controls.microphone.value === "" ? null : Number(controls.microphone.value),
       silence: Number(controls.silence.value), allow_ai: controls.allow_ai.checked,
-      speak_content: controls.speak_content.checked, persist_history: controls.persist_history.checked,
+      speak_content: controls.speak_content.checked, speak_typed: controls.speak_typed.checked,
+      persist_history: controls.persist_history.checked,
       personality: controls.personality.value});
     await settings();
     feedback("Settings saved for this session.");
@@ -661,6 +679,7 @@ $("intelligence-form").addEventListener("submit", async event => {
     config.gemini_model = config.gemini_model.trim() || null;
     config.gemini_key = config.gemini_key.trim() || null;
     config.keep_alive = config.keep_alive === "" ? null : Number(config.keep_alive);
+    config.local_fallback = event.target.elements.local_fallback.checked;
     event.target.elements.gemini_key.value = "";
     await api("/api/intelligence", "PUT", config);
     await settings();
@@ -692,6 +711,16 @@ $("test-provider").addEventListener("click", async () => {
     feedback(error.message, true);
   } finally {
     $("test-provider").disabled = false;
+  }
+});
+$("pair-another-window").addEventListener("click", async () => {
+  try {
+    const result = await api("/api/session/pair-code", "POST");
+    if (view !== "settings") return;
+    $("extra-pairing-code").textContent = result.code + " · One use in the next 10 minutes";
+    $("extra-pairing-code").hidden = false;
+  } catch (error) {
+    feedback(error.message, true);
   }
 });
 $("clear-conversation").addEventListener("click", async () => {
@@ -851,8 +880,9 @@ function companionMode() {
 
   async function nativeExit() {
     stopVoiceSession();
-    if (voiceRunning && csrf) {
-      await Promise.race([api("/api/voice/cancel", "POST").catch(() => {}),
+    stopTypedCommand();
+    if (voiceRunning && voiceTurn && csrf) {
+      await Promise.race([api("/api/voice/cancel", "POST", {turn_id: voiceTurn}).catch(() => {}),
                           new Promise(resolve => setTimeout(resolve, 600))]);
     }
     controls.close();
@@ -869,6 +899,7 @@ function companionMode() {
     startVoice();
   });
   window.addEventListener("sirius-native-stop", () => {
+    stopTypedCommand();
     stopVoiceSession();
     if (csrf && !voiceRunning) api("/api/voice/cancel", "POST").catch(() => {});
   });

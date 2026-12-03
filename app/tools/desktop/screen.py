@@ -78,7 +78,7 @@ async def _read_pixels(pixels, engine_type, decoder_type):
 
     engine = engine_type.try_create_from_user_profile_languages()
     if engine is None:
-        return ""
+        raise RuntimeError("No matching Windows OCR language is installed.")
     with InMemoryRandomAccessStream() as stream, DataWriter() as writer:
         writer.write_bytes(pixels)
         await asyncio.wait_for(stream.write_async(writer.detach_buffer()), 6)

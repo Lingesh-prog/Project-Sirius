@@ -16,7 +16,7 @@ from app.voice.interfaces import VoiceError
 from app.voice.service import VoiceSession
 
 
-def _ready(origin):
+def _ready(origin, *, version=None):
     connection = http.client.HTTPConnection("127.0.0.1", urlsplit(origin).port, timeout=0.5)
     try:
         connection.request("GET", "/health")
@@ -24,7 +24,8 @@ def _ready(origin):
             if reply.status != 200:
                 return False
             payload = json.loads(reply.read(4096))
-            return isinstance(payload, dict) and payload.get("application") == "sirius-local" and payload.get("ready") is True
+            return (isinstance(payload, dict) and payload.get("application") == "sirius-local"
+                    and payload.get("ready") is True and (version is None or payload.get("version") == version))
     except (OSError, ValueError, http.client.HTTPException):
         return False
     finally:

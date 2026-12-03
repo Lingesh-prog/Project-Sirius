@@ -29,10 +29,13 @@ class Session:
     voice: object = None
     ai_selection: str | None = None
     ai_client: object = None
+    ai_fallback: object = None
     voice_lock: Lock = field(default_factory=Lock)
     stream_lock: Lock = field(default_factory=Lock)
     stream_cancel: object = None
     stream_id: str | None = None
+    voice_stream_id: str | None = None
+    voice_stream_cancel: object = None
     profile: str = ""
     persist_history: bool = False
     remembered: bool = False
@@ -140,11 +143,13 @@ class SessionStore:
 
 
 def _end_session(session):
-    if session.voice:
-        session.voice.shutdown()
     with session.stream_lock:
         if session.stream_cancel is not None:
             session.stream_cancel.set()
+        if session.voice_stream_cancel is not None:
+            session.voice_stream_cancel.set()
+    if session.voice:
+        session.voice.shutdown()
     session.conversation.actions.cancel()
 
 

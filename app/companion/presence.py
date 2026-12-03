@@ -140,6 +140,13 @@ class BackgroundPresence:
             if show:
                 self.window.show()
                 self.window.restore()
+                try:
+                    from System import Action
+                except ImportError:
+                    pass
+                else:
+                    form = self.window.native
+                    form.BeginInvoke(Action(form.Activate))
             self.window.evaluate_js(f"window.dispatchEvent(new Event('sirius-native-{action}'))")
         except Exception:
             if action == "exit":

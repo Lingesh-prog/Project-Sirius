@@ -29,6 +29,27 @@ class IntelligenceTests(unittest.TestCase):
         self.assertIn("rate-limited", reply)
         self.assertNotIn("private quota", reply)
 
+    def test_opted_in_local_fallback_only_runs_before_cloud_text(self):
+        class Cloud:
+            def __init__(self, delivered):
+                self.delivered = delivered
+
+            def stream_text(self, prompt, *, cancel, **options):
+                if self.delivered:
+                    yield "Cloud has already sent text. "
+                raise AIRateLimitError("private provider identifier")
+
+        local = mock.Mock()
+        local.generate_text.return_value = "Local explanation."
+        status = []
+        answer = handle_command("Explain atoms.", ai_client=Cloud(False), ai_fallback=local, on_status=status.append)
+        self.assertIn("Answered using local Ollama", answer)
+        self.assertEqual(status, ["thinking locally"])
+        local.generate_text.assert_called_once()
+        answer = handle_command("Explain atoms.", ai_client=Cloud(True), ai_fallback=local)
+        self.assertIn("rate-limited", answer)
+        local.generate_text.assert_called_once()
+
     def test_auto_selects_only_installed_local_model(self):
         with mock.patch("app.ai.ollama.installed_models", return_value=("qwen2.5:7b",)):
             client = create_interactive_client({"SIRIUS_GEMINI_API_KEY": "unused-cloud-key"})

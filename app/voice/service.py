@@ -8,6 +8,7 @@ from app.core.assistant import handle_command
 from app.voice.config import VoiceConfig
 from app.voice.interfaces import VoiceCancelled, VoiceError
 from app.voice.neural import KokoroTextToSpeech
+from app.voice.piper import PiperTextToSpeech
 from app.voice.providers import SapiTextToSpeech, SoundDeviceInput, VoskSpeechToText
 from app.voice.streaming import SentenceSpeaker
 
@@ -37,6 +38,7 @@ class VoiceSession:
         self.stt = stt
         self.tts = tts
         self.ai_client = ai_client if config.allow_ai else None
+        self.ai_fallback = None
         self.conversation = conversation
         self.database_path = database_path
         self.state = VoiceState.IDLE
@@ -71,15 +73,19 @@ class VoiceSession:
     def shutdown(self):
         self._stopped.set()
         self.stop_turn()
+        if isinstance(self.tts, PiperTextToSpeech):
+            self.tts.close()
         if not self._active.locked():
             self.state = VoiceState.STOPPED
 
     def preview(self):
-        if self.tts is None or not self._active.acquire(blocking=False):
+        if self._stopped.is_set() or self.tts is None or not self._active.acquire(blocking=False):
             return "Speech preview is unavailable or another voice interaction is active."
-        self._cancel.clear()
+        self._cancel = Event()
         self.state = VoiceState.SPEAKING
         try:
+            if self._stopped.is_set():
+                return "Voice preview stopped."
             self.tts.speak("Hi, I’m Sirius. Ready when you are.", self.config.timeout, self._cancel)
             return "Voice preview finished."
         except VoiceCancelled:
@@ -133,12 +139,7 @@ class VoiceSession:
                 else:
                     transition(VoiceState.PROCESSING, "thinking")
 
-            speaker = None
-            if self.speech_enabled and self.tts is not None and self.config.speak_content:
-                speaker = SentenceSpeaker(
-                    lambda sentence: self.tts.speak(sentence, self.config.timeout, self._cancel),
-                    self._cancel, playback,
-                )
+            speaker = self.speech_queue(self._cancel, playback)
 
             def delta(piece):
                 if on_delta is not None:
@@ -152,6 +153,7 @@ class VoiceSession:
                     conversation=self.conversation, trusted_text=False,
                     record_context=self.config.allow_ai, cancel=self._cancel,
                     on_delta=delta if on_delta is not None or speaker is not None else None,
+                    ai_fallback=self.ai_fallback,
                 )
             finally:
                 if speaker is not None:
@@ -187,6 +189,13 @@ class VoiceSession:
             finally:
                 self._active.release()
 
+    def speech_queue(self, cancel, on_playback):
+        if not self.speech_enabled or self.tts is None or not self.config.speak_content:
+            return None
+        tts = self.tts
+        timeout = self.config.timeout
+        return SentenceSpeaker(lambda text: tts.speak(text, timeout, cancel), cancel, on_playback)
+
     def _check_cancel(self):
         if self._cancel.is_set():
             raise VoiceCancelled("Voice interaction cancelled.")
@@ -196,7 +205,11 @@ def create_speech(config):
     if config.tts_provider == "none":
         return None
     sapi = SapiTextToSpeech(config)
-    return KokoroTextToSpeech(config, sapi) if config.tts_provider == "kokoro" else sapi
+    if config.tts_provider == "kokoro":
+        return KokoroTextToSpeech(config, sapi)
+    if config.tts_provider == "piper":
+        return PiperTextToSpeech(config, sapi)
+    return sapi
 
 
 def _status(backend):

@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path as FilePath
+from secrets import token_hex
 from threading import Event
 from typing import Annotated, Literal
 
@@ -15,14 +16,14 @@ from app.ai import AIConfigurationError
 from app.ai.client import AIProviderError
 from app.ai.ollama import OllamaClient
 from app.application.runtime import Runtime
-from app.application.security import COOKIE, SESSION_SECONDS, TRUST_SECONDS, Session, csrf_matches
+from app.application.security import COOKIE, PAIRING_SECONDS, SESSION_SECONDS, TRUST_SECONDS, Session, csrf_matches
 from app.application.streaming import command_stream, event_stream
 from app.tools.memory import service as memory
 from app.tools.reminders import service as reminders
 from app.tools.tasks import service as tasks
 
 
-VERSION = "0.5.1"
+VERSION = "0.6.0-rc.1"
 ASSETS = FilePath(__file__).with_name("static")
 MAX_BODY = 16_384
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
@@ -81,6 +82,7 @@ class Intelligence(Input):
     provider: Literal["auto", "gemini", "ollama", "offline"]
     model: str | None = Field(default=None, max_length=120)
     keep_alive: int | None = Field(default=None, ge=0, le=600)
+    local_fallback: bool = False
     gemini_model: str | None = Field(default=None, max_length=120, pattern=r"^[a-z0-9.-]+$")
     gemini_key: SecretStr | None = Field(default=None, max_length=300)
 
@@ -91,12 +93,14 @@ class Settings(Input):
     rate: int | None = Field(default=None, ge=-10, le=10)
     volume: int | None = Field(default=None, ge=0, le=100)
     voice_name: str | None = Field(default=None, max_length=120)
-    tts_provider: Literal["sapi", "kokoro", "none"] | None = None
+    tts_provider: Literal["sapi", "kokoro", "piper", "none"] | None = None
     neural_voice: Literal["af_heart", "am_michael", "bf_emma"] | None = None
+    piper_voice: Literal["0", "1", "2"] | None = None
     memory_sharing: bool | None = None
     microphone: int | None = Field(default=None, ge=0, le=1024)
     silence: float | None = Field(default=None, ge=0.35, le=2)
     speak_content: bool | None = None
+    speak_typed: bool | None = None
     allow_ai: bool | None = None
     persist_history: bool | None = None
     personality: Literal["calm", "direct", "warm"] | None = None
@@ -191,6 +195,10 @@ def create_app(runtime=None, *, port=8765):
     @app.get("/api/session")
     def session_info(session: LocalSession):
         return {"csrf": session.csrf, "remembered": session.remembered}
+
+    @app.post("/api/session/pair-code")
+    def pair_another_window(_session: LocalSession):
+        return {"code": runtime.sessions.new_code(), "expires_in": PAIRING_SECONDS}
 
     @app.post("/api/session/remember")
     def remember_browser(request: Request, response: Response, session: LocalSession):
@@ -350,7 +358,7 @@ def create_app(runtime=None, *, port=8765):
                 if key and values.provider != "gemini":
                     raise HTTPException(422, "Select Gemini before supplying a key.")
                 return runtime.select_intelligence(session, values.provider, values.model, values.gemini_model,
-                                                   key, values.keep_alive)
+                                                   key, values.keep_alive, values.local_fallback)
             except AIConfigurationError:
                 raise HTTPException(422, "That provider is unavailable. Check your local model or backend API configuration.") from None
 
@@ -413,11 +421,12 @@ def create_app(runtime=None, *, port=8765):
     @app.get("/api/voice/devices")
     def voice_devices(session: LocalSession):
         from app.voice.neural import KokoroTextToSpeech
+        from app.voice.piper import PiperTextToSpeech
         from app.voice.providers import SapiTextToSpeech, SoundDeviceInput
 
         voice = runtime.voice(session)
         return {"microphones": voice.audio.devices() if voice and isinstance(voice.audio, SoundDeviceInput) else [],
-                "voices": voice.tts.voices() if voice and isinstance(voice.tts, (SapiTextToSpeech, KokoroTextToSpeech)) else []}
+                "voices": voice.tts.voices() if voice and isinstance(voice.tts, (SapiTextToSpeech, KokoroTextToSpeech, PiperTextToSpeech)) else []}
 
     @app.post("/api/voice/preview")
     def voice_preview(session: LocalSession):
@@ -450,7 +459,9 @@ def create_app(runtime=None, *, port=8765):
         if not session.lock.acquire(blocking=False):
             runtime.voice_slot.release()
             raise HTTPException(409, "This session is busy.")
-        cancel = Event()
+        with session.stream_lock:
+            cancel = session.voice_stream_cancel = Event()
+            turn_id = session.voice_stream_id = token_hex(8)
 
         def work(send, cancellation):
             answer = voice.run_turn(
@@ -464,10 +475,13 @@ def create_app(runtime=None, *, port=8765):
             return voice_result(session, answer)
 
         def release():
-            session.lock.release()
-            runtime.voice_slot.release()
+            with session.stream_lock:
+                session.voice_stream_cancel = None
+                session.voice_stream_id = None
+                session.lock.release()
+                runtime.voice_slot.release()
 
-        return event_stream(work, release, cancel, {"type": "status", "state": "thinking"})
+        return event_stream(work, release, cancel, {"type": "status", "state": "thinking", "turn_id": turn_id})
 
     @app.post("/api/voice/start")
     def voice_start(session: LocalSession):
@@ -483,9 +497,13 @@ def create_app(runtime=None, *, port=8765):
             runtime.voice_slot.release()
 
     @app.post("/api/voice/cancel")
-    def voice_cancel(session: LocalSession):
-        if session.voice:
-            session.voice.stop_turn()
+    def voice_cancel(values: CommandCancellation, session: LocalSession):
+        with session.stream_lock:
+            if session.voice_stream_cancel is not None:
+                if values.turn_id is None or values.turn_id == session.voice_stream_id:
+                    session.voice_stream_cancel.set()
+            elif values.turn_id is None and session.voice is not None:
+                session.voice.stop_turn()
         return {"text": "Voice cancellation requested."}
 
     @app.get("/")

@@ -118,7 +118,7 @@
       </section>
       <section id="settings" class="view" hidden>
         <div class="page-heading"><div><h1>Settings</h1><p>Manage this local session and its capabilities.</p></div></div>
-        <article class="panel settings-info"><h2>Diagnostics</h2><p id="diagnostics">Checking availability…</p><p id="mobile-status"></p><p>Provider credentials are configured in the launch environment.</p><div class="form-actions"><button id="remember-browser" class="secondary" type="button">Remember this browser for 7 days</button></div></article>
+        <article class="panel settings-info"><h2>Diagnostics</h2><p id="diagnostics">Checking availability…</p><p id="mobile-status"></p><p>Provider credentials are configured in the launch environment.</p><div class="form-actions"><button id="remember-browser" class="secondary" type="button">Remember this browser for 7 days</button><button id="pair-another-window" class="secondary" type="button">Pair another local window</button></div><p id="extra-pairing-code" role="status" hidden></p></article>
         <form id="intelligence-form" class="panel record-form">
           <h2>Intelligence</h2>
           <label>Provider<select name="provider"><option value="auto">Automatic (local only)</option><option value="ollama">Local Ollama</option><option value="gemini">Gemini</option><option value="offline">Offline tools only</option></select></label>
@@ -126,6 +126,7 @@
           <label>Local keep-alive (seconds)<input name="keep_alive" type="number" min="0" max="600" placeholder="120"></label>
           <label>Gemini model override<input name="gemini_model" placeholder="gemini-3.8-flash" maxlength="120"></label>
           <label>Gemini key for this session<input name="gemini_key" type="password" autocomplete="off" maxlength="300" placeholder="Optional"></label>
+          <label class="check"><input name="local_fallback" type="checkbox"> If Gemini fails before replying, try local Ollama for explanations</label>
           <p id="intelligence-status" class="subtle"></p>
           <div class="form-actions"><button class="primary" type="submit">Apply provider</button><button id="warm-provider" class="secondary" type="button">Warm local model</button><button id="test-provider" class="secondary" type="button">Test connection</button><a class="text-button" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini key setup</a></div>
         </form>
@@ -134,12 +135,14 @@
           <label class="check"><input name="enabled" type="checkbox"> Enable manual microphone</label>
           <label class="check"><input name="speech" type="checkbox"> Speak voice responses</label>
           <label>Microphone<select name="microphone"><option value="">Default system input</option></select></label>
-          <label>Speech engine<select name="tts_provider"><option value="sapi">Windows SAPI</option><option value="kokoro">Kokoro neural (local)</option><option value="none">Disabled</option></select></label>
+          <label>Speech engine<select name="tts_provider"><option value="sapi">Windows SAPI</option><option value="piper">Piper neural (local)</option><option value="kokoro">Kokoro neural (experimental)</option><option value="none">Disabled</option></select></label>
+          <label>Piper profile<select name="piper_voice"><option value="0">LibriTTS-R 1</option><option value="1">LibriTTS-R 2</option><option value="2">LibriTTS-R 3</option></select></label>
           <label>Kokoro profile<select name="neural_voice"><option value="af_heart">Heart · US English</option><option value="am_michael">Michael · US English</option><option value="bf_emma">Emma · UK English</option></select></label>
           <label>Windows voice name<input name="voice_name" list="system-voices" maxlength="120" placeholder="Default system voice"><datalist id="system-voices"></datalist></label>
           <label>Silence before end of turn (seconds)<input name="silence" type="number" min=".35" max="2" step=".05" value=".65" required></label>
           <label class="check"><input name="allow_ai" type="checkbox"> Send recognized text to the selected AI provider</label>
           <label class="check"><input name="speak_content" type="checkbox"> Speak the response text</label>
+          <label class="check"><input name="speak_typed" type="checkbox"> Also speak streamed answers to typed questions</label>
           <label>Speech rate<input name="rate" type="number" min="-10" max="10" value="0" required></label>
           <label>Volume<input name="volume" type="number" min="0" max="100" value="75" required></label>
           <label class="check"><input name="memory_sharing" type="checkbox"> Share relevant memories with your AI provider</label>

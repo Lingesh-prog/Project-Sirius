@@ -1,3 +1,4 @@
 # Optional Windows desktop host. Uses the installed Edge WebView2 Runtime.
+-r requirements-screen.txt
 pywebview==6.2.1; sys_platform == "win32"
 pystray==0.19.5; sys_platform == "win32"

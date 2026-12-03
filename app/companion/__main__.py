@@ -81,14 +81,18 @@ class WindowControls:
 
 @contextmanager
 def local_server(origin, port, demo):
+    from app.application.api import VERSION, create_app
+
     if _ready(origin):
         if demo:
             raise RuntimeError("Use a free port for the demo to keep it isolated.")
+        if not _ready(origin, version=VERSION):
+            raise RuntimeError("Close the older SIRIUS backend before launching this companion.")
+        print("Using the existing SIRIUS backend. Pair with a code from its Settings if prompted.", flush=True)
         yield
         return
     import uvicorn
 
-    from app.application.api import create_app
     from app.application.runtime import Runtime
 
     with tempfile.TemporaryDirectory(prefix="sirius-companion-") if demo else nullcontext() as folder:

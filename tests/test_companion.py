@@ -81,6 +81,14 @@ class CompanionTests(unittest.TestCase):
         presence.dispatch("listen")
         self.assertEqual(window.evaluate_js.call_count, 1)
 
+    def test_companion_refuses_an_older_running_backend(self):
+        from unittest.mock import patch
+
+        with patch("app.companion.__main__._ready", side_effect=[True, False]):
+            with self.assertRaisesRegex(RuntimeError, "older SIRIUS"):
+                with local_server("http://127.0.0.1:8765", 8765, False):
+                    self.fail("expected older backend to be rejected")
+
     def test_demo_cannot_attach_to_existing_non_demo_backend(self):
         from unittest.mock import patch
 

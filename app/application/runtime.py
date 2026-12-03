@@ -6,7 +6,7 @@ from threading import Lock
 
 from app.ai import AIConfigurationError
 from app.ai.client import create_ai_client, create_interactive_client
-from app.ai.ollama import installed_models
+from app.ai.ollama import create_ollama, installed_models
 from app.application.history import InteractionHistory
 from app.application.security import SessionStore
 from app.core.assistant import handle_command
@@ -15,6 +15,7 @@ from app.tools.desktop import service as desktop
 from app.tools.web.research import ResearchService
 from app.voice.interfaces import VoiceError
 from app.voice.neural import KokoroTextToSpeech
+from app.voice.piper import PiperTextToSpeech
 from app.voice.providers import SapiTextToSpeech, SoundDeviceInput
 from app.voice.service import VoiceSession, create_speech
 
@@ -68,16 +69,20 @@ class Runtime:
         active = self.active_ai(session)
         return {"selection": session.ai_selection or "auto", "active": getattr(active, "provider", "configured") if active else "offline",
                 "model": getattr(active, "model", None), "keep_alive": getattr(active, "keep_alive", None), "ollama_reachable": ollama, "models": models,
+                "local_fallback": session.ai_fallback is not None,
+                "fallback_model": getattr(session.ai_fallback, "model", None),
                 "gemini_key_configured": bool(environ.get("SIRIUS_GEMINI_API_KEY", "").strip())
                 or getattr(active, "provider", None) == "gemini"}
 
-    def select_intelligence(self, session, provider, model, gemini_model=None, gemini_key=None, keep_alive=None):
+    def select_intelligence(self, session, provider, model, gemini_model=None, gemini_key=None,
+                            keep_alive=None, local_fallback=False):
         from os import environ
         config = dict(environ)
         config["SIRIUS_AI_PROVIDER"] = provider
-        if provider == "ollama" and model:
+        wants_local = provider in {"ollama", "auto"} or (provider == "gemini" and local_fallback)
+        if wants_local and model:
             config["SIRIUS_OLLAMA_MODEL"] = model
-        if keep_alive is not None and provider in {"ollama", "auto"}:
+        if wants_local and keep_alive is not None:
             config["SIRIUS_OLLAMA_KEEP_ALIVE_SECONDS"] = str(keep_alive)
         if provider == "gemini":
             if gemini_model:
@@ -90,9 +95,11 @@ class Runtime:
             if provider != "auto":
                 raise
             client = None
-        session.ai_client, session.ai_selection = client, provider
+        fallback = create_ollama(config) if provider == "gemini" and local_fallback else None
+        session.ai_client, session.ai_selection, session.ai_fallback = client, provider, fallback
         if session.voice is not None:
             session.voice.ai_client = client if session.voice.config.allow_ai else None
+            session.voice.ai_fallback = fallback
         return self.intelligence(session)
 
     def voice(self, session):
@@ -102,6 +109,7 @@ class Runtime:
                     session.voice = self.voice_factory(
                         conversation=session.conversation, ai_client=self.active_ai(session), database_path=self.database,
                     )
+                    session.voice.ai_fallback = session.ai_fallback
                 except VoiceError:
                     return None
             return session.voice
@@ -167,11 +175,37 @@ class Runtime:
 
     def command(self, session, text, *, on_delta=None, cancel=None, on_status=None):
         research = []
-        response = handle_command(
-            text, database_path=self.database, ai_client=self.active_ai(session), conversation=session.conversation,
-            research=self.research, research_results=research,
-            on_delta=on_delta, cancel=cancel, on_status=on_status,
-        )
+        voice = session.voice
+        wants_speech = bool(voice and voice.config.speak_typed and voice.speech_enabled and voice.tts
+                            and voice.config.speak_content and on_delta is not None and cancel is not None)
+        owns_audio = wants_speech and self.voice_slot.acquire(blocking=False)
+        speaker = None
+        try:
+            if owns_audio:
+                def on_playback(started):
+                    if on_status is not None:
+                        on_status("speaking" if started else "thinking")
+
+                speaker = voice.speech_queue(cancel, on_playback)
+
+            def delta(piece):
+                on_delta(piece)
+                if speaker is not None:
+                    speaker.offer(piece)
+
+            response = handle_command(
+                text, database_path=self.database, ai_client=self.active_ai(session), conversation=session.conversation,
+                research=self.research, research_results=research,
+                on_delta=delta if on_delta is not None else None, cancel=cancel, on_status=on_status,
+                ai_fallback=session.ai_fallback,
+            )
+        finally:
+            try:
+                if speaker is not None:
+                    speaker.finish()
+            finally:
+                if owns_audio:
+                    self.voice_slot.release()
         proposal = session.conversation.actions.pending()
         pending = proposal if proposal and proposal["token"] in response else None
         result = {"text": response if pending is None else pending["summary"],
@@ -205,20 +239,23 @@ class Runtime:
             if isinstance(voice.audio, SoundDeviceInput):
                 voice.audio.device = voice.config.microphone
                 voice.audio.silence = voice.config.silence
-            speech_fields = ("tts_provider", "neural_voice", "rate", "volume", "voice_name")
-            if (isinstance(voice.tts, (SapiTextToSpeech, KokoroTextToSpeech)) or voice.tts is None) and any(
+            speech_fields = ("tts_provider", "neural_voice", "piper_voice", "rate", "volume", "voice_name")
+            if (isinstance(voice.tts, (SapiTextToSpeech, KokoroTextToSpeech, PiperTextToSpeech)) or voice.tts is None) and any(
                 getattr(previous, name) != getattr(voice.config, name) for name in speech_fields
             ):
+                if isinstance(voice.tts, PiperTextToSpeech):
+                    voice.tts.close()
                 voice.tts = create_speech(voice.config)
         return {"enabled": voice.enabled, "speech": voice.speech_enabled, "state": voice.state.value,
                 "rate": voice.config.rate, "volume": voice.config.volume, "voice_name": voice.config.voice_name,
                 "microphone": voice.config.microphone, "silence": voice.config.silence,
-                "tts_provider": voice.config.tts_provider, "neural_voice": voice.config.neural_voice,
-                "allow_ai": voice.config.allow_ai, "speak_content": voice.config.speak_content}
+                "tts_provider": voice.config.tts_provider, "neural_voice": voice.config.neural_voice, "piper_voice": voice.config.piper_voice,
+                "allow_ai": voice.config.allow_ai, "speak_content": voice.config.speak_content,
+                "speak_typed": voice.config.speak_typed}
 
 
 def _command_status(text):
-    if text.startswith(("AI assistant is unavailable", "The AI provider is rate-limited")):
+    if text.startswith(("AI assistant is unavailable", "The AI provider is rate-limited", "Both conversational providers are unavailable")):
         return "unavailable"
     if text.startswith(("Unknown command", "SIRIUS could not", "That request is not supported", "I could not process")):
         return "error"

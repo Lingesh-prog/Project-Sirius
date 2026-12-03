@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Event
 from unittest.mock import patch
 
+from app.application.demo import demo_runtime
 from app.application.security import SessionStore
 from app.companion import __main__ as companion
 
@@ -83,6 +84,19 @@ def main():
         code = new_code(store)
         return code
 
+    class DemoAssistant:
+        provider = "demo"
+
+        def stream_text(self, prompt, *, cancel, **options):
+            yield "Here’s a simple approach. "
+            yield "Start with one clear goal, then write down the smallest next step. "
+            yield "If it takes more than ten minutes, split it into two steps."
+
+    def demo(database):
+        runtime = demo_runtime(database)
+        runtime._ai_option = DemoAssistant()
+        return runtime
+
     def wrapped(background, **kwargs):
         def probe():
             window = webview.windows[0]
@@ -100,10 +114,10 @@ def main():
                 )
                 wait_for(lambda: window.evaluate_js("!document.getElementById('sign-out').hidden"),
                          "Disposable pairing did not succeed.")
-                window.evaluate_js("document.getElementById('quick-text').value = 'List tasks';"
+                window.evaluate_js("document.getElementById('quick-text').value = 'Explain how to plan my next step.';"
                                    "document.getElementById('quick-command').requestSubmit();")
-                wait_for(lambda: window.evaluate_js("document.getElementById('home-messages').innerText.includes('Outline')"),
-                         "The authenticated native conversation did not show synthetic tasks.")
+                wait_for(lambda: window.evaluate_js("document.getElementById('home-messages').innerText.includes('split it')"),
+                         "The authenticated native conversation did not show the synthetic streamed reply.")
                 screenshot(window, options.output / "companion-panel.png")
                 window.evaluate_js("document.getElementById('companion-collapse').click()")
                 wait_for(lambda: window.width < 200, "The orb did not resize the window.")
@@ -134,7 +148,7 @@ def main():
     arguments = ["companion", "--demo", "--port", str(options.port), "--hotkey", "Ctrl+Alt+F9"]
     with patch.object(webview, "start", wrapped), patch.object(SessionStore, "new_code", fixture_code), patch.object(
         sys, "argv", arguments
-    ), patch.object(companion, "print", create=True):
+    ), patch.object(companion, "print", create=True), patch("app.application.demo.demo_runtime", demo):
         companion.main()
     if errors:
         raise errors[0]

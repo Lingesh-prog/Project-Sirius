@@ -255,6 +255,58 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(b"tasks.add", data)
         self.assertEqual((await self.call("/api/tasks"))[2], [])
 
+    async def test_second_window_pair_code_requires_auth_and_csrf_and_is_single_use(self):
+        self.assertEqual((await self.call("/api/session/pair-code", "POST", auth=False))[0], 401)
+        await self.pair()
+        self.assertEqual((await self.call("/api/session/pair-code", "POST", csrf=False))[0], 403)
+        status, _, payload = await self.call("/api/session/pair-code", "POST")
+        self.assertEqual(status, 200)
+        options = {"code": payload["code"]}
+        self.assertEqual((await self.call("/api/pair", "POST", options, auth=False))[0], 200)
+        self.assertEqual((await self.call("/api/pair", "POST", options, auth=False))[0], 401)
+
+    async def test_typed_speech_is_separately_opt_in_and_starts_before_text_finishes(self):
+        await self.pair()
+        heard = Event()
+
+        class Provider:
+            def stream_text(self, prompt, *, cancel, **kwargs):
+                yield "Start by defining the smallest step. "
+                heard.wait(3)
+                yield "Then take it."
+
+        self.runtime.ai = Provider()
+        self.tts.speak.side_effect = lambda *_: heard.set()
+        await self.call("/api/settings", "PUT", {"speech": True, "speak_content": True, "speak_typed": True})
+        status, _, payload = await self.call("/api/command/stream", "POST", {"text": "Explain how to focus."})
+        self.assertEqual(status, 200)
+        self.assertIn(b'"speaking"', payload)
+        self.assertIn(b"Then take it.", payload)
+        self.assertTrue(heard.is_set())
+        self.audio.record.assert_not_called()
+
+    async def test_voice_stop_with_stale_id_does_not_cancel_current_turn(self):
+        await self.pair()
+        started = Event()
+
+        def record(_seconds, cancellation):
+            started.set()
+            cancellation.wait(3)
+            return b"synthetic"
+
+        self.audio.record.side_effect = record
+        voice = asyncio.create_task(self.call("/api/voice/stream", "POST"))
+        self.assertTrue(await asyncio.to_thread(started.wait, 2))
+        session = self.runtime.sessions.authenticate(self.cookie.split("=", 1)[1])
+        stale = await self.call("/api/voice/cancel", "POST", {"turn_id": "0000000000000000"})
+        self.assertEqual(stale[0], 200)
+        self.assertFalse(session.voice_stream_cancel.is_set())
+        stopped = await self.call("/api/voice/cancel", "POST", {"turn_id": session.voice_stream_id})
+        self.assertEqual(stopped[0], 200)
+        _, _, payload = await voice
+        self.assertIn(b'"cancelled"', payload)
+        self.stt.transcribe.assert_not_called()
+
     async def test_voice_stream_requires_session_and_csrf_before_microphone(self):
         self.assertEqual((await self.call("/api/voice/stream", "POST", auth=False))[0], 401)
         await self.pair()
