@@ -220,6 +220,9 @@ class WindowsDesktopBackend:
         self._kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         self._kernel32.OpenProcess.restype = wintypes.HANDLE
         self._kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        self._kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD,
+                                                             wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        self._kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
         self._kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
         self._advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
         self._advapi32.GetTokenInformation.argtypes = [
@@ -295,6 +298,22 @@ class WindowsDesktopBackend:
         finally:
             if token:
                 self._kernel32.CloseHandle(token)
+            self._kernel32.CloseHandle(process)
+
+    def window_executable(self, handle):
+        pid = wintypes.DWORD()
+        if not self._user32.GetWindowThreadProcessId(handle, ctypes.byref(pid)):
+            return None
+        process = self._kernel32.OpenProcess(0x1000, False, pid)
+        if not process:
+            return None
+        try:
+            path = ctypes.create_unicode_buffer(32768)
+            size = wintypes.DWORD(len(path))
+            if not self._kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
+                return None
+            return path.value.rsplit(chr(92), 1)[-1].casefold()
+        finally:
             self._kernel32.CloseHandle(process)
 
     def point_in_window(self, handle, x, y):

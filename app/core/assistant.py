@@ -19,6 +19,7 @@ from app.core.response_handler import _is_attempted_tool_call
 from app.core.tool_registry import build_default_registry
 from app.core.tools import OPTIONAL_AUTOMATION_APPS, SAFE_AUTOMATION_APPS, build_tool_catalog, normalize_app_name
 from app.tools.desktop import service as desktop
+from app.tools.desktop.accessibility import control_request
 from app.tools.desktop.screen import propose_review, review_question
 from app.tools.memory import service as memory_service
 from app.tools.reminders import service as reminder_service
@@ -112,6 +113,8 @@ def handle_command(
             return control
         if (question := review_question(command)) is not None:
             return propose_review(question, actions, ai_client, trusted_text)
+        if (control_details := control_request(command, actions, trusted_text)) is not None:
+            return control_details
         if (desktop_reply := _natural_desktop(command, database_path, actions, trusted_text)) is not None:
             return desktop_reply
         intent = route_command(command)
@@ -190,6 +193,8 @@ def _natural_desktop(command, database_path, actions, trusted_text):
         return _control("desktop windows", actions, trusted_text)
     action = {"minimize this window": "desktop.minimize_window",
               "switch to my coding window": "desktop.focus_window",
+              "switch to the browser": "desktop.focus_window",
+              "switch to my browser": "desktop.focus_window",
               "take a screenshot of the approved window": "desktop.capture_screen"}.get(text)
     if not action:
         return None
@@ -200,6 +205,12 @@ def _natural_desktop(command, database_path, actions, trusted_text):
         return "Select the intended window under Computer control first."
     if text == "switch to my coding window" and not any(name in target.title.casefold() for name in ("visual studio code", "vscode", "- code")):
         return "The approved window does not match that coding workspace. Select it under Computer control."
+    if text in {"switch to the browser", "switch to my browser"}:
+        try:
+            if not desktop.is_browser_target(target):
+                return "Select an approved browser window under Computer control first."
+        except (ValueError, OSError, RuntimeError):
+            return "The selected browser window is no longer available."
     args = {} if action == "desktop.capture_screen" else {"window": target.title}
     return _authorize(build_default_registry().get(action), args, database_path, actions)
 

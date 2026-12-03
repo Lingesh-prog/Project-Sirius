@@ -249,6 +249,25 @@ def double_click(x, y, backend=None):
         return bool(backend.double_click(x, y))
 
 
+def read_controls(reader, backend=None):
+    backend = backend if backend is not None else _get_backend()
+    target = _validate_target(backend)
+    if target is None:
+        raise ValueError("Select an approved window before inspecting its controls.")
+    result = reader(target)
+    _validate_target(backend)
+    return result
+
+
+def is_browser_target(target, backend=None):
+    backend = backend if backend is not None else _get_backend()
+    with use_target(target):
+        _validate_target(backend)
+        executable = backend.window_executable(target.handle)
+        _validate_target(backend)
+    return executable in {"msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"}
+
+
 def capture_for_review(backend=None):
     """Capture only the confirmed foreground client area and keep it in memory."""
     backend = backend if backend is not None else _get_backend()
