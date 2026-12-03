@@ -21,6 +21,8 @@ class VoiceConfig:
     tts_provider: str = "sapi"
     speak_content: bool = False
     allow_ai: bool = False
+    microphone: int | None = None
+    silence: float = 0.65
 
     @classmethod
     def from_environment(cls, environ=None):
@@ -45,6 +47,7 @@ class VoiceConfig:
             tts_provider=tts,
             speak_content=_flag(env, "SIRIUS_VOICE_SPEAK_CONTENT"),
             allow_ai=_flag(env, "SIRIUS_VOICE_ALLOW_AI"),
+            silence=_number(env, "SIRIUS_VOICE_SILENCE", 0.65, 0.35, 2),
         )
 
 

@@ -78,6 +78,10 @@ class Settings(Input):
     volume: int | None = Field(default=None, ge=0, le=100)
     voice_name: str | None = Field(default=None, max_length=120)
     memory_sharing: bool | None = None
+    microphone: int | None = Field(default=None, ge=0, le=1024)
+    silence: float | None = Field(default=None, ge=0.35, le=2)
+    speak_content: bool | None = None
+    allow_ai: bool | None = None
 
 
 def _failure(message, code):
@@ -323,7 +327,7 @@ def create_app(runtime=None, *, port=8765):
         with session.lock:
             if "memory_sharing" in updates:
                 session.conversation.actions.share_memory = bool(updates.pop("memory_sharing"))
-            voice_updates = {key: value for key, value in updates.items() if value is not None or key == "voice_name"}
+            voice_updates = {key: value for key, value in updates.items() if value is not None or key in {"voice_name", "microphone"}}
             return {"voice": runtime.voice_config(session, voice_updates),
                     "memory_sharing": session.conversation.actions.share_memory}
 
@@ -331,7 +335,27 @@ def create_app(runtime=None, *, port=8765):
     def voice_status(session: LocalSession):
         voice = runtime.voice(session)
         return {"state": voice.state.value if voice else "idle", "enabled": bool(voice and voice.enabled),
-                "speech": bool(voice and voice.speech_enabled)}
+                "speech": bool(voice and voice.speech_enabled),
+                "level": getattr(voice.audio, "level", 0.0) if voice and isinstance(getattr(voice.audio, "level", 0.0), (int, float)) else 0.0}
+
+    @app.get("/api/voice/devices")
+    def voice_devices(session: LocalSession):
+        from app.voice.providers import SapiTextToSpeech, SoundDeviceInput
+
+        voice = runtime.voice(session)
+        return {"microphones": voice.audio.devices() if voice and isinstance(voice.audio, SoundDeviceInput) else [],
+                "voices": voice.tts.voices() if voice and isinstance(voice.tts, SapiTextToSpeech) else []}
+
+    @app.post("/api/voice/preview")
+    def voice_preview(session: LocalSession):
+        voice = runtime.voice(session)
+        if voice is None or not runtime.voice_slot.acquire(blocking=False):
+            raise HTTPException(409, "Voice preview is unavailable or busy.")
+        try:
+            with session.lock:
+                return {"text": voice.preview()}
+        finally:
+            runtime.voice_slot.release()
 
     @app.post("/api/voice/start")
     def voice_start(session: LocalSession):

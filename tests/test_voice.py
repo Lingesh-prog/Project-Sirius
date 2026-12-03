@@ -15,6 +15,7 @@ from app.core.assistant import handle_command
 from app.core.conversation import ConversationContext
 from app.storage.database import initialize_database
 from app.voice.config import VoiceConfig
+from app.voice.endpoint import SpeechEndpoint
 from app.voice.interfaces import VoiceError
 from app.voice.providers import SapiTextToSpeech, SoundDeviceInput, VoskSpeechToText, _recognize
 from app.voice.service import VoiceSession, VoiceState
@@ -192,6 +193,24 @@ class VoiceIntegrationTests(unittest.TestCase):
         self.assertIn("Voice listening", repr(output.mock_calls))
         self.assertIn("No tasks found.", repr(output.mock_calls))
         self.assertIs(voice.state, VoiceState.STOPPED)
+
+
+class EndpointTests(unittest.TestCase):
+    def test_silence_has_no_endpoint_until_after_voiced_audio(self):
+        from array import array
+
+        sample = SpeechEndpoint(1000)
+        silence = bytes(100)
+        for _ in range(20):
+            self.assertFalse(sample.accept(silence))
+        voice = array('h', [1400] * 50).tobytes()
+        for _ in range(4):
+            self.assertFalse(sample.accept(voice))
+        self.assertGreater(sample.level, 0)
+        for _ in range(12):
+            self.assertFalse(sample.accept(silence))
+        self.assertTrue(sample.accept(silence))
+        self.assertEqual(sample.level, 0)
 
 
 class NativeProviderTests(unittest.TestCase):

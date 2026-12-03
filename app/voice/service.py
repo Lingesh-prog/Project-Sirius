@@ -47,7 +47,7 @@ class VoiceSession:
     def from_environment(cls, **kwargs):
         config = VoiceConfig.from_environment()
         tts = SapiTextToSpeech(config) if config.tts_provider == "sapi" else None
-        return cls(config, SoundDeviceInput(), VoskSpeechToText(config.model), tts, **kwargs)
+        return cls(config, SoundDeviceInput(config.microphone, config.silence), VoskSpeechToText(config.model), tts, **kwargs)
 
     def capabilities(self):
         return {"audio": _status(self.audio), "recognition": _status(self.stt), "speech": _status(self.tts)}
@@ -69,6 +69,22 @@ class VoiceSession:
         self.stop_turn()
         if not self._active.locked():
             self.state = VoiceState.STOPPED
+
+    def preview(self):
+        if self.tts is None or not self._active.acquire(blocking=False):
+            return "Speech preview is unavailable or another voice interaction is active."
+        self._cancel.clear()
+        self.state = VoiceState.SPEAKING
+        try:
+            self.tts.speak("Hi, I’m Sirius. Ready when you are.", self.config.timeout, self._cancel)
+            return "Voice preview finished."
+        except VoiceCancelled:
+            return "Voice preview stopped."
+        except Exception:
+            return "This voice could not play a preview."
+        finally:
+            self.state = VoiceState.STOPPED if self._stopped.is_set() else VoiceState.IDLE
+            self._active.release()
 
     def run_turn(self, on_state=None):
         if self._stopped.is_set() or not self.enabled:
@@ -103,7 +119,7 @@ class VoiceSession:
             response = handle_command(
                 text, database_path=self.database_path, ai_client=self.ai_client,
                 conversation=self.conversation, trusted_text=False,
-                record_context=self.config.allow_ai,
+                record_context=self.config.allow_ai, cancel=self._cancel,
             )
             if self._cancel.is_set():
                 return VoiceTurn(response, "Speech playback cancelled.")

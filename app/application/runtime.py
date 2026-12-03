@@ -13,7 +13,7 @@ from app.core.lifecycle import AssistantLifecycle
 from app.tools.desktop import service as desktop
 from app.tools.web.research import ResearchService
 from app.voice.interfaces import VoiceError
-from app.voice.providers import SapiTextToSpeech
+from app.voice.providers import SapiTextToSpeech, SoundDeviceInput
 from app.voice.service import VoiceSession
 
 
@@ -140,10 +140,16 @@ class Runtime:
             if "speech" in update:
                 voice.speech_enabled = update.pop("speech")
             voice.config = replace(voice.config, **update)
+            voice.ai_client = self.active_ai(session) if voice.config.allow_ai else None
+            if isinstance(voice.audio, SoundDeviceInput):
+                voice.audio.device = voice.config.microphone
+                voice.audio.silence = voice.config.silence
             if isinstance(voice.tts, SapiTextToSpeech):
                 voice.tts = SapiTextToSpeech(voice.config)
         return {"enabled": voice.enabled, "speech": voice.speech_enabled, "state": voice.state.value,
-                "rate": voice.config.rate, "volume": voice.config.volume, "voice_name": voice.config.voice_name}
+                "rate": voice.config.rate, "volume": voice.config.volume, "voice_name": voice.config.voice_name,
+                "microphone": voice.config.microphone, "silence": voice.config.silence,
+                "allow_ai": voice.config.allow_ai, "speak_content": voice.config.speak_content}
 
 
 def _command_status(text):

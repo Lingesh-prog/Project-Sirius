@@ -9,6 +9,7 @@ from array import array
 from threading import Event
 
 from app.voice.interfaces import VoiceCancelled, VoiceError
+from app.voice.endpoint import SpeechEndpoint
 
 SAMPLE_RATE = 16000
 
@@ -19,12 +20,25 @@ def _check_cancel(cancel):
 
 
 class SoundDeviceInput:
+    def __init__(self, device=None, silence=0.65):
+        self.device = device
+        self.silence = silence
+        self.level = 0.0
+
+    def devices(self):
+        try:
+            import sounddevice
+            return [{"id": index, "name": entry["name"]} for index, entry in enumerate(sounddevice.query_devices())
+                    if entry["max_input_channels"] > 0]
+        except (ImportError, OSError, RuntimeError):
+            return []
+
     def status(self):
         if importlib.util.find_spec("sounddevice") is None:
             return "install sounddevice"
         try:
             import sounddevice
-            sounddevice.query_devices(kind="input")
+            sounddevice.query_devices(device=self.device, kind="input")
         except Exception:
             return "no usable microphone"
         return "available"
@@ -39,6 +53,7 @@ class SoundDeviceInput:
         pcm = bytearray()
         finished = Event()
         failed = Event()
+        endpoint = SpeechEndpoint(SAMPLE_RATE, silence=self.silence)
 
         def receive(data, frames, timing, status):
             if status:
@@ -47,14 +62,17 @@ class SoundDeviceInput:
                 raise sounddevice.CallbackStop
             if cancel.is_set():
                 raise sounddevice.CallbackStop
-            pcm.extend(bytes(data)[:size - len(pcm)])
-            if len(pcm) == size:
+            block = bytes(data)[:size - len(pcm)]
+            pcm.extend(block)
+            ended = endpoint.accept(block)
+            self.level = endpoint.level
+            if len(pcm) == size or ended:
                 finished.set()
                 raise sounddevice.CallbackStop
 
         try:
             with sounddevice.RawInputStream(
-                samplerate=SAMPLE_RATE, channels=1, dtype="int16",
+                samplerate=SAMPLE_RATE, channels=1, dtype="int16", device=self.device,
                 blocksize=800, callback=receive,
             ):
                 deadline = time.monotonic() + seconds + 2
@@ -66,6 +84,8 @@ class SoundDeviceInput:
             raise
         except Exception as error:
             raise VoiceError("Microphone recording failed.") from error
+        finally:
+            self.level = 0.0
         _check_cancel(cancel)
         if failed.is_set():
             raise VoiceError("Microphone recording was interrupted.")
@@ -163,6 +183,23 @@ class SapiTextToSpeech:
         if importlib.util.find_spec("win32com") is None or importlib.util.find_spec("pythoncom") is None:
             return "install pywin32"
         return "available"
+
+    def voices(self):
+        if self.status() != "available":
+            return []
+        import pythoncom
+        from win32com.client import Dispatch
+
+        pythoncom.CoInitialize()
+        speaker = None
+        try:
+            speaker = Dispatch("SAPI.SpVoice")
+            return [item.GetDescription() for item in speaker.GetVoices()]
+        except Exception:
+            return []
+        finally:
+            speaker = None
+            pythoncom.CoUninitialize()
 
     def speak(self, text, timeout, cancel):
         _check_cancel(cancel)

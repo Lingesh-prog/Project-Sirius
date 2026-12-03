@@ -40,6 +40,7 @@
             <div class="panel-bar"><h2>Assistant</h2><span id="voice-state" class="tag" role="status">IDLE</span></div>
             <div class="orb-stage" aria-hidden="true"><div class="orbit o1"></div><div class="orbit o2"></div><div class="orbit o3"></div><div class="orb"><div></div></div></div>
             <div class="voice-controls"><button class="primary" id="mic" type="button" disabled><span aria-hidden="true">&#9679;</span> Start microphone</button><button class="secondary" id="cancel-mic" type="button" hidden>Cancel voice</button></div>
+            <meter id="microphone-level" class="mic-level" min="0" max="1" value="0" aria-label="Microphone level" hidden></meter>
             <p class="subtle centered" id="voice-caption">Voice connection pending.</p>
           </article>
           <div class="overview-side">
@@ -107,12 +108,16 @@
           <h2>Voice and privacy</h2>
           <label class="check"><input name="enabled" type="checkbox"> Enable manual microphone</label>
           <label class="check"><input name="speech" type="checkbox"> Speak voice responses</label>
-          <label>Windows voice name<input name="voice_name" maxlength="120" placeholder="Default system voice"></label>
+          <label>Microphone<select name="microphone"><option value="">Default system input</option></select></label>
+          <label>Windows voice name<input name="voice_name" list="system-voices" maxlength="120" placeholder="Default system voice"><datalist id="system-voices"></datalist></label>
+          <label>Silence before end of turn (seconds)<input name="silence" type="number" min=".35" max="2" step=".05" value=".65" required></label>
+          <label class="check"><input name="allow_ai" type="checkbox"> Send recognized text to the selected AI provider</label>
+          <label class="check"><input name="speak_content" type="checkbox"> Speak the response text</label>
           <label>Speech rate<input name="rate" type="number" min="-10" max="10" value="0" required></label>
           <label>Volume<input name="volume" type="number" min="0" max="100" value="75" required></label>
           <label class="check"><input name="memory_sharing" type="checkbox"> Share relevant memories with Gemini</label>
           <label>Appearance<select id="appearance"><option value="ambient">Ambient</option><option value="quiet">Reduced visual effects</option></select></label>
-          <div class="form-actions"><button class="primary" type="submit">Save settings</button></div>
+          <div class="form-actions"><button class="primary" type="submit">Save settings</button><button class="secondary" type="button" id="preview-voice">Preview saved voice</button><button class="secondary" type="button" id="stop-preview" hidden>Stop preview</button></div>
         </form>
       </section>
       <section id="approval" class="panel approval" aria-live="polite" hidden>

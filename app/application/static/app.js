@@ -397,17 +397,22 @@ for (const kind of ["tasks", "reminders", "memory"]) {
 }
 
 async function settings() {
-  const {voice, capabilities} = await api("/api/settings");
+  const [{voice, capabilities}, devices] = await Promise.all([api("/api/settings"), api("/api/voice/devices")]);
   const form = $("settings-form");
   await refreshCaps();
-  for (const name of ["enabled", "speech"]) form.elements[name].checked = Boolean(voice && voice[name]);
+  form.elements.microphone.replaceChildren(new Option("Default system input", ""),
+    ...devices.microphones.map(device => new Option(device.name, device.id)));
+  $("system-voices").replaceChildren(...devices.voices.map(voiceName => new Option(voiceName, voiceName)));
+  for (const name of ["enabled", "speech", "allow_ai", "speak_content"]) form.elements[name].checked = Boolean(voice && voice[name]);
   form.elements.memory_sharing.checked = capabilities.memory_sharing;
-  for (const name of ["rate", "volume", "voice_name"]) {
+  for (const name of ["rate", "volume", "voice_name", "microphone", "silence"]) {
     if (voice) form.elements[name].value = voice[name] ?? "";
   }
 }
 
-function setVoice(state) {
+function setVoice(state, level = 0) {
+  $("microphone-level").hidden = state !== "listening";
+  $("microphone-level").value = level;
   $("voice-panel").dataset.state = state;
   $("voice-state").textContent = (state || "idle").toUpperCase();
 }
@@ -419,7 +424,10 @@ async function startVoice() {
   $("cancel-mic").hidden = false;
   const poll = setInterval(async () => {
     try {
-      if (voiceRunning) setVoice((await api("/api/voice")).state);
+      if (voiceRunning) {
+        const progress = await api("/api/voice");
+        setVoice(progress.state, progress.level);
+      }
     } catch (_) {
       // The start request reports the network result.
     }
@@ -475,12 +483,31 @@ $("settings-form").addEventListener("submit", async event => {
   try {
     await api("/api/settings", "PUT", {enabled: controls.enabled.checked, speech: controls.speech.checked,
       rate: Number(controls.rate.value), volume: Number(controls.volume.value),
-      voice_name: controls.voice_name.value.trim() || null, memory_sharing: controls.memory_sharing.checked});
+      voice_name: controls.voice_name.value.trim() || null, memory_sharing: controls.memory_sharing.checked,
+      microphone: controls.microphone.value === "" ? null : Number(controls.microphone.value),
+      silence: Number(controls.silence.value), allow_ai: controls.allow_ai.checked,
+      speak_content: controls.speak_content.checked});
     await settings();
     feedback("Settings saved for this session.");
   } catch (error) {
     feedback(error.message, true);
   }
+});
+
+$("preview-voice").addEventListener("click", async () => {
+  $("preview-voice").disabled = true;
+  $("stop-preview").hidden = false;
+  try {
+    feedback((await api("/api/voice/preview", "POST")).text);
+  } catch (error) {
+    feedback(error.message, true);
+  } finally {
+    $("preview-voice").disabled = false;
+    $("stop-preview").hidden = true;
+  }
+});
+$("stop-preview").addEventListener("click", () => {
+  api("/api/voice/cancel", "POST").catch(error => feedback(error.message, true));
 });
 
 $("research-form").addEventListener("submit", async event => {
