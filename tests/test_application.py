@@ -6,8 +6,10 @@ import tempfile
 import unittest
 from http.cookies import SimpleCookie
 from pathlib import Path
+from threading import Event
 from unittest import mock
 
+from app.ai import AIClient
 from app.application.api import create_app
 from app.application.runtime import Runtime
 from app.application.security import SessionStore
@@ -159,6 +161,42 @@ class ApplicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("no pending", (await self.call("/api/authorization/confirm", "POST", {"code": pending["token"]}))[2]["text"])
         self.cookie, self.csrf = first
         self.assertEqual((await self.call("/api/authorization"))[2]["authorization"], pending)
+
+    async def test_stream_authentication_and_complete_final_response(self):
+        route = "/api/command/stream"
+        self.assertEqual((await self.call(route, "POST", {"text": "list tasks"}))[0], 401)
+        await self.pair()
+        self.assertEqual((await self.call(route, "POST", {"text": "list tasks"}, csrf=False))[0], 403)
+        status, headers, data = await self.call(route, "POST", {"text": "list tasks"})
+        self.assertEqual(status, 200)
+        lines = [json.loads(line) for line in data.splitlines()]
+        self.assertEqual(lines[0]["type"], "status")
+        self.assertEqual(lines[-1]["result"]["text"], "No tasks found.")
+        self.assertIn("application/x-ndjson", headers["content-type"])
+
+    async def test_stream_cancellation_prevents_partial_tool_execution(self):
+        started = Event()
+
+        class Provider(AIClient):
+            def generate_text(self, *args, **kwargs):
+                raise AssertionError("Expected streaming")
+
+            def stream_text(self, *args, cancel=None, **kwargs):
+                yield '{"tool":"tasks.add",'
+                started.set()
+                cancel.wait(2)
+                yield '"arguments":{"title":"Must not be created"}}'
+
+        self.runtime.ai = Provider()
+        await self.pair()
+        streaming = asyncio.create_task(self.call("/api/command/stream", "POST", {"text":"Please add an agenda item"}))
+        self.assertTrue(await asyncio.to_thread(started.wait, 2))
+        response = await self.call("/api/command/cancel", "POST")
+        self.assertEqual(response[0], 200)
+        _, _, data = await streaming
+        self.assertIn(b'"cancelled"', data)
+        self.assertNotIn(b"tasks.add", data)
+        self.assertEqual((await self.call("/api/tasks"))[2], [])
 
     async def test_voice_and_research_use_shared_offline_services(self):
         await self.pair()

@@ -32,4 +32,8 @@ R1.0 was committed as `49bd7b4`. The host has 15.3 GiB usable RAM. In a sequence
 
 ## R1.1 intelligence
 
-The app can discover installed Ollama models over loopback. The default uses a configured Gemini key or an installed local Qwen model. No model is downloaded or started at app startup. Gemini uses the officially documented `gemini-3.8-flash` default, with an optional model override. General explanations use a single provider call without tools, and other turns retain the bounded agent. Common offline agenda and reminder turns use deterministic services. Next is streaming and cancellation.
+The app can discover installed Ollama models over loopback. The default uses a configured Gemini key or an installed local Qwen model. No model is downloaded or started at app startup. Gemini uses the officially documented `gemini-3.8-flash` default, with an optional model override. General explanations use a single provider call without tools, and other turns retain the bounded agent. Common offline agenda and reminder turns use deterministic services. The checkpoint is `046e13e` with 503 tests passing. Live SIRIUS/Qwen explained machine learning in 23.625 s and simplified it in 7.453 s. Those were individual end-to-end measurements.
+
+## R1.2 streaming
+
+Authenticated POST streams use newline-delimited JSON with a bounded queue, an initial state, incremental explanation text, final citations and approval data. Tool proposals remain buffered for validation. The Stop control signals both the request and server, and disconnects request cancellation. Ollama interrupts its loopback socket. A non-streaming or blocking upstream can take until its next result or timeout to return. The complete suite passed 505 tests. Next is audio endpointing and device controls.

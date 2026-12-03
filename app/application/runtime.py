@@ -108,11 +108,12 @@ class Runtime:
             "mobile": "Loopback only; remote pairing is unavailable.",
         }
 
-    def command(self, session, text):
+    def command(self, session, text, *, on_delta=None, cancel=None, on_status=None):
         research = []
         response = handle_command(
             text, database_path=self.database, ai_client=self.active_ai(session), conversation=session.conversation,
             research=self.research, research_results=research,
+            on_delta=on_delta, cancel=cancel, on_status=on_status,
         )
         proposal = session.conversation.actions.pending()
         pending = proposal if proposal and proposal["token"] in response else None
@@ -122,6 +123,8 @@ class Runtime:
         if research:
             web = research[0].as_dict()
             result.update(text=web["text"], status=web["status"], sources=web["sources"], analysis=web["analysis"])
+        if cancel is not None and cancel.is_set():
+            return result
         session.history.append({"role": "user", "text": text})
         session.history.append({"role": "assistant", "text": result["text"], "sources": result["sources"],
                                 "analysis": result.get("analysis")})

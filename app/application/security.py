@@ -26,6 +26,8 @@ class Session:
     ai_selection: str | None = None
     ai_client: object = None
     voice_lock: Lock = field(default_factory=Lock)
+    stream_lock: Lock = field(default_factory=Lock)
+    stream_cancel: object = None
 
 
 class SessionStore:
@@ -78,6 +80,9 @@ class SessionStore:
         if session and session.voice:
             session.voice.shutdown()
         if session:
+            with session.stream_lock:
+                if session.stream_cancel is not None:
+                    session.stream_cancel.set()
             session.conversation.actions.cancel()
 
     def shutdown(self):

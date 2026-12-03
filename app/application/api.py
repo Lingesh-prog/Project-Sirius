@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from app.ai import AIConfigurationError
 from app.application.runtime import Runtime
 from app.application.security import COOKIE, SESSION_SECONDS, Session, csrf_matches
+from app.application.streaming import command_stream
 from app.tools.memory import service as memory
 from app.tools.reminders import service as reminders
 from app.tools.tasks import service as tasks
@@ -201,6 +202,17 @@ def create_app(runtime=None, *, port=8765):
     def command(values: Command, session: LocalSession):
         with session.lock:
             return runtime.command(session, values.text)
+
+    @app.post("/api/command/stream")
+    def stream(values: Command, session: LocalSession):
+        return command_stream(runtime, session, values.text)
+
+    @app.post("/api/command/cancel")
+    def cancel_command(session: LocalSession):
+        with session.stream_lock:
+            if session.stream_cancel is not None:
+                session.stream_cancel.set()
+        return {"status": "cancellation_requested"}
 
     @app.get("/api/authorization")
     def authorization(session: LocalSession):

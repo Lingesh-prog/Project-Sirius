@@ -14,6 +14,7 @@ let pending = null;
 let caps = null;
 let voiceRunning = false;
 let commandRunning = false;
+let commandAbort = null;
 let seenReminders = new Set();
 let latestResearch = null;
 
@@ -192,7 +193,7 @@ async function refreshView() {
   else if (view === "desktop" || view === "research") await refreshCaps();
 }
 
-async function openView(next) {
+async function openView(next, refresh = true) {
   view = next;
   for (const section of document.querySelectorAll(".view")) section.hidden = section.id !== next;
   for (const button of document.querySelectorAll("[data-view]")) {
@@ -201,6 +202,7 @@ async function openView(next) {
   }
   window.scrollTo(0, 0);
   feedback("");
+  if (!refresh) return;
   try {
     await refreshView();
   } catch (error) {
@@ -208,23 +210,97 @@ async function openView(next) {
   }
 }
 
+async function streamCommand(text, signal, receive) {
+  const response = await fetch("/api/command/stream", {
+    method: "POST", credentials: "same-origin", cache: "no-store", signal,
+    headers: {"Content-Type": "application/json", "X-Sirius-CSRF": csrf},
+    body: JSON.stringify({text}),
+  });
+  if (!response.ok || !response.body) {
+    if (response.status === 401) disconnect();
+    const error = await response.json().catch(() => ({}));
+    throw Error(error.detail || "SIRIUS could not start the request.");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      buffer += decoder.decode(value, {stream: !done});
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (line) receive(JSON.parse(line));
+      }
+      if (done) break;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 async function sendCommand(text, desktop = false) {
   if (commandRunning) return;
   commandRunning = true;
-  if (!desktop) await openView("conversation");
-  feedback("Processing command…");
+  commandAbort = new AbortController();
+  let result = null;
+  let answer = null;
+  let cancelled = false;
+  if (!desktop) {
+    await openView("conversation", false);
+    const list = $("messages");
+    list.append(el("li", text, "message user"));
+    const provisional = el("li", undefined, "message assistant");
+    answer = el("p", "Working on it…");
+    provisional.append(el("strong", "SIRIUS"), answer);
+    list.append(provisional);
+    list.scrollTop = list.scrollHeight;
+    $("stop-command").hidden = false;
+  }
   try {
-    const result = await api("/api/command", "POST", {text});
+    await streamCommand(text, commandAbort.signal, event => {
+      if (event.type === "status") setVoice(event.state);
+      if (event.type === "delta" && answer) {
+        if (answer.textContent === "Working on it…") answer.textContent = "";
+        answer.append(document.createTextNode(event.text));
+        const list = $("messages");
+        if (list.scrollHeight - list.scrollTop - list.clientHeight < 180) list.scrollTop = list.scrollHeight;
+      }
+      if (event.type === "final") result = event.result;
+      if (event.type === "cancelled") cancelled = true;
+      if (event.type === "error") throw Error(event.text);
+    });
+    if (cancelled) {
+      if (answer) answer.textContent = "Stopped.";
+      return;
+    }
+    if (!result) throw Error("The connection ended before SIRIUS finished.");
     setApproval(result.authorization);
     if (desktop) $("desktop-result").textContent = result.text;
     await refreshView();
     feedback("");
   } catch (error) {
-    feedback(error.message, true);
+    if (error.name === "AbortError") {
+      if (answer) answer.textContent = "Stopped.";
+    } else {
+      feedback(error.message, true);
+      if (answer) answer.textContent = error.message;
+    }
   } finally {
     commandRunning = false;
+    commandAbort = null;
+    $("stop-command").hidden = true;
+    setVoice(pending ? "awaiting approval" : "idle");
   }
 }
+
+$("stop-command").addEventListener("click", () => {
+  const controller = commandAbort;
+  if (!controller) return;
+  controller.abort();
+  api("/api/command/cancel", "POST").catch(() => {});
+});
 
 function button(text, action, css = "secondary") {
   const node = el("button", text, css);

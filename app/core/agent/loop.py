@@ -21,6 +21,8 @@ execution cycle with safety boundaries:
 """
 
 import json
+
+from app.ai.stream import CANCELLED, cancelled, collect_reply
 from typing import Any, Callable, List, Optional
 
 from app.ai import AIError
@@ -113,19 +115,20 @@ class AgentLoop:
         self.disclose_observation = disclose_observation
         self.steps: List[AgentStep] = []
 
-    def run(self, context) -> str:
+    def run(self, context, *, cancel=None, on_status=None) -> str:
         """Run the multi-step agent reasoning loop for the given assembled context."""
         self.steps = []
         last_observation = None
         executed_calls: dict = {}
 
         for step_num in range(1, self.max_steps + 1):
+            if cancelled(cancel):
+                return self._after_progress(CANCELLED, last_observation)
             # Compose prompt for current step
             step_prompt = self._compose_step_prompt(context.user_request, self.steps)
 
             try:
-                reply = self.ai_client.generate_text(
-                    step_prompt,
+                reply = collect_reply(self.ai_client, step_prompt, cancel=cancel,
                     system_prompt=context.system_prompt,
                     conversation_history=context.conversation_history,
                     relevant_memories=context.relevant_memories,
@@ -140,6 +143,8 @@ class AgentLoop:
             except Exception:
                 return self._after_progress(UNEXPECTED_ERROR_MESSAGE, last_observation)
 
+            if cancelled(cancel):
+                return self._after_progress(CANCELLED, last_observation)
             if not isinstance(reply, str) or not reply.strip():
                 if last_observation is not None:
                     return last_observation
@@ -202,6 +207,8 @@ class AgentLoop:
             except ToolValidationError as error:
                 return self._after_progress(f"That request is not supported: {error}", last_observation)
 
+            if cancelled(cancel):
+                return self._after_progress(CANCELLED, last_observation)
             if self.authorize_action is not None:
                 try:
                     approval = self.authorize_action(tool, validated_args)
@@ -237,7 +244,11 @@ class AgentLoop:
                 )
                 return prior_observation
 
-            # Execute tool
+            # A cancellation received before dispatch leaves the tool untouched.
+            if on_status is not None:
+                on_status("executing")
+            if cancelled(cancel):
+                return self._after_progress(CANCELLED, last_observation)
             try:
                 result = tool.execute(validated_args, database_path=self.database_path)
             except Exception:
