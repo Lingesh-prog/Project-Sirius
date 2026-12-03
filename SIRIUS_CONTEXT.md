@@ -129,3 +129,13 @@ live Gemini remain separate from the software release checks.
 
 See [architecture](docs/ARCHITECTURE.md), [user guide](docs/USER_GUIDE.md) and
 [security notes](docs/SECURITY.md) for workflow, threat boundaries and limits.
+
+## v0.5.1 Human Interaction Update
+
+The R1 refinement adds loopback Ollama, cloud configuration, streamed text,
+conversation-first Overview, opt-in remembered browsers and history, and
+voice endpointing. The main agent still validates complete tool proposals.
+Provider discovery never loads model weights. Voice remains manually activated
+and half duplex. Module 6 is outside this release. Start with the
+[R1 progress handoff](docs/R1_REFINEMENT_PROGRESS.md) and
+[R1 acceptance report](docs/R1_ACCEPTANCE.md).

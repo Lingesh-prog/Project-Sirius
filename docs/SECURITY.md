@@ -1,6 +1,10 @@
 # Security and privacy
 
 SIRIUS binds to IPv4 loopback. Private HTTP routes require local pairing.
+Remembered browsers are opt-in with seven-day trust. Only token hashes are
+stored in SQLite. Restarted sessions generate fresh CSRF tokens and reset
+sensitive action grants. Sign-out revokes the browser token. Local transcript
+persistence is separately opt-in and clearable in Conversation.
 State-changing requests require both a same-origin browser request and an
 anti-CSRF token. Host validation, bounded JSON requests, route-specific public
 assets, rate limits and a restrictive content policy reduce local browser risks.
@@ -12,7 +16,8 @@ Pairing codes are shown intentionally in the local launcher console. Browser
 sessions use a host-only HttpOnly cookie and retain the CSRF token in page
 memory. Private responses use `Cache-Control: no-store`. Conversation data,
 record details and credentials stay out of the service-worker cache and local
-browser storage. The existing SQLite database is local and relies on Windows
+browser storage. Optional Gemini keys entered in Settings are held for the backend session and
+are never returned to the browser. The existing SQLite database is local and relies on Windows
 user-account and filesystem permissions.
 
 The assistant authorizes external side effects, captures and destructive
@@ -33,7 +38,7 @@ Sources displayed in the app come from provider results or retrieved pages.
 Source links intentionally let the browser navigate to public third-party sites.
 
 A user click starts a short laptop microphone recording. Audio stays in
-memory and Vosk recognizes it locally. Voice-to-Gemini is independently
+memory and Vosk recognizes it locally. Sending recognized text to the selected provider is independently
 opt-in and sends transcribed text when selected. Spoken replies default to
 short acknowledgments with no tool trace. Approvals and configuration changes
 require trusted text or a paired UI action.

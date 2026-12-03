@@ -1,9 +1,10 @@
-# Project SIRIUS v0.5
+# Project SIRIUS v0.5.1 — The Human Interaction Update
 
 SIRIUS is a local personal assistant for Windows 10 and 11 with a responsive
 browser dashboard and a preserved terminal interface. It manages tasks,
 reminders and explicit memory in SQLite. Public research and optional local
-voice share the same command boundary. Gemini is optional.
+voice share the same command boundary. Conversation can use an installed
+local Ollama model, optional Gemini, or offline deterministic tools.
 
 ## Start on Windows
 
@@ -21,8 +22,24 @@ database. For optional Gemini support, run `.\Setup-SIRIUS.ps1 -AI`.
 SIRIUS reads the current process environment. A .env file is a reference for values you manage locally
 and is never loaded automatically. Export any desired settings in your shell.
 Set `SIRIUS_GEMINI_API_KEY` using your local secret manager and optionally set
-`$env:SIRIUS_GEMINI_MODEL` to an available Gemini model. The provider setting
-`SIRIUS_AI_PROVIDER` defaults to `gemini`.
+`$env:SIRIUS_GEMINI_MODEL` to override `gemini-3.8-flash`. Interactive startup
+uses `SIRIUS_AI_PROVIDER=auto` by default. It uses a configured Gemini key or
+looks for an installed Qwen model through the local Ollama service. Set
+`SIRIUS_OLLAMA_MODEL` to choose an installed model. No model is downloaded
+or loaded during startup.
+
+## Start a conversation
+
+Use the Overview composer for questions and follow-ups. In Settings, select
+**Local Ollama**, **Gemini**, or **Offline tools only** and use **Test connection**
+if needed. An optional Gemini key entered here stays in the current backend
+session. You can also configure it in the process environment. Gemini access
+is subject to your account's quota and billing settings.
+[Gemini API key setup](https://aistudio.google.com/docs/api-key)
+
+Explanations stream as they arrive. Stop cancels the in-flight turn. Local
+agenda, task, and reminder requests work without either provider. For timing,
+workflow verification, and current limits, see the [R1 acceptance report](docs/R1_ACCEPTANCE.md).
 
 ## Use the assistant
 
@@ -63,7 +80,7 @@ screen capture. Captures stay in a private temporary directory, with at most
 five recent files and best-effort cleanup at normal exit. Abrupt process exit
 can leave files behind. Image pixels are never sent to the model.
 
-Gemini receives the current AI request, bounded prior context and eligible
+The selected AI provider receives the current request, bounded prior context and eligible
 tool results. `privacy memory on` explicitly opts the session into sending
 relevant stored memories and enabling model memory queries. Memory sharing is
 off at startup. Use the deterministic memory commands for local handling.
@@ -158,7 +175,8 @@ to Gemini. Voice audio never goes to Gemini.
 | `SIRIUS_VOICE_RATE` | 0, range ?10 to 10. |
 | `SIRIUS_VOICE_VOLUME` | 75, range 0?100. |
 | `SIRIUS_VOICE_NAME` | Optional exact Windows voice description. |
-| `SIRIUS_VOICE_ALLOW_AI` | false. Allow recognized requests to use configured Gemini. |
+| `SIRIUS_VOICE_ALLOW_AI` | false. Allow recognized text to use the selected AI provider. |
+| `SIRIUS_VOICE_SILENCE` | 0.65 seconds of silence after speech, range 0.35–2. |
 | `SIRIUS_VOICE_SPEAK_CONTENT` | false. Allow reading ordinary response text aloud. |
 
 Run the simulated offline demo with
@@ -185,7 +203,7 @@ Computer control and Settings. The server listens at `127.0.0.1:8765`.
 The PWA can be installed in supported desktop browsers. Its service worker
 caches the interface shell only. The responsive layout fits mobile screens.
 Remote phone connectivity requires a separately verified HTTPS and pairing
-configuration and remains disabled in v0.5.
+configuration and remains disabled in v0.5.1.
 
 The optional personality setting `SIRIUS_PERSONALITY=calm` or `direct` changes
 ordinary model response style. Personal data and credentials stay outside
@@ -194,5 +212,5 @@ then requests an explicit recording or playback choice. Use `--demo` for
 synthetic data on port 8766.
 
 Read the [user guide](docs/USER_GUIDE.md), [architecture](docs/ARCHITECTURE.md),
-and [security and privacy](docs/SECURITY.md) for details. After v0.5, use the
+and [security and privacy](docs/SECURITY.md) for details. After v0.5.1, use the
 application and collect feedback before considering any new major modules.

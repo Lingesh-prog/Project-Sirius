@@ -1,13 +1,18 @@
-# SIRIUS v0.5 user guide
+# SIRIUS v0.5.1 user guide
 
 ## First launch
 
 1. Open the repository folder and double-click **Start-SIRIUS.cmd**. Python 3.13
    must be installed. The launcher creates a project venv if it is missing.
 2. Copy the one-time pairing code from the launcher console into the browser.
-   The code expires in ten minutes. A browser session expires after 12 hours.
-3. Use the dashboard input or open **Conversation**. Try `list tasks` or
-   `add task Review meeting notes`.
+   The code expires in ten minutes. Ordinary sessions expire after 12 hours.
+   Opt into **Remember this browser** for seven days of local trust across
+   restarts. Sign out revokes trust. Saved conversation history is a separate
+   opt-in and can be cleared under Conversation.
+3. Use the Overview input. Try “Explain machine learning,” then “Make it
+   simpler.” Settings can choose Ollama, Gemini or offline tools and test the
+   connection. Cold local model loading may take several seconds. SIRIUS
+   shows text as it arrives. Press **Stop** to cancel.
 
 Keep the console open for reminder delivery. Press Ctrl+C there to stop the
 server. If you sign out or the code expires, restart the launcher to obtain
@@ -32,7 +37,11 @@ On the Dashboard, select **Enable and start microphone** or **Start microphone**
 then say a short sentence. The button controls the microphone on the laptop
 running SIRIUS. After processing, the response appears in the interface. Select
 **Settings**, enable **Speak voice responses**, then save to hear the next
-response. The Windows voice name field accepts an exact installed voice name.
+response. Select a microphone and preview your saved Windows voice in Settings.
+Use **Hands-free conversation** for up to one minute of explicit half-duplex
+follow-ups. **Stop conversation** ends the session. Ctrl+Shift+Space works
+when this browser page has focus. Voice-to-AI and speaking full replies can
+be enabled separately in Settings.
 
 For a separate hardware check, run the following command and explicitly choose
 `record` or `speak` in the terminal.
@@ -51,7 +60,9 @@ Without it, the research view shows the actual excerpts and source links.
 
 Use **Computer control** to inspect availability and manually enable desktop
 access. Select one unique window, then request a supported action in the
-conversation. Read the approval card and choose **Approve once** or **Cancel**.
+conversation. Optional VS Code and default-browser launches are enabled
+individually in Computer control and still require one-time approval.
+Read the approval card and choose **Approve once** or **Cancel**.
 Keep the intended window and foreground state steady while approving desktop
 input. Voice cannot approve a pending action.
 
