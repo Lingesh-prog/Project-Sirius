@@ -34,13 +34,9 @@ def propose_review(question, actions, provider, trusted_text):
     target = actions.desktop_target
     if target is None:
         return "Select the intended window under Computer control first."
-    try:
-        foreground = desktop.foreground_handle()
-    except (OSError, RuntimeError):
-        return "The current window could not be verified."
     local_model = isinstance(provider, OllamaClient)
     destination = "recognized text will be sent to local Ollama" if local_model else "Windows OCR will return visible text"
-    summary = f"Review {json.dumps(target.title)} once? SIRIUS may focus this window, and {destination}."
+    summary = f"Review {json.dumps(target.title)} once? Only this window will be captured. {destination.capitalize()}."
 
     def execute():
         if not actions.desktop_enabled or actions.desktop_target != target:
@@ -51,10 +47,9 @@ def propose_review(question, actions, provider, trusted_text):
             return "Local screen reading requires the optional Windows OCR dependencies."
         try:
             with desktop.use_target(target):
-                desktop.prepare_input(foreground)
                 pixels = desktop.capture_for_review()
             if not pixels:
-                return "The approved window had no readable capture. Check its size and visibility."
+                return "Windows did not render the approved window. Restore it and try again, or use visible control lookup."
             text = asyncio.run(_read_pixels(pixels, engine_type, decoder_type))
         except ValueError as error:
             return str(error)

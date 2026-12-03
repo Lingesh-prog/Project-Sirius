@@ -269,13 +269,13 @@ def is_browser_target(target, backend=None):
 
 
 def capture_for_review(backend=None):
-    """Capture only the confirmed foreground client area and keep it in memory."""
+    """Render only the confirmed client area and keep it in memory."""
     backend = backend if backend is not None else _get_backend()
-    target = _validate_target(backend, foreground=True)
+    target = _validate_target(backend)
     if target is None:
         raise ValueError("Select an approved window before reviewing its contents.")
-    bitmap = backend.capture_bitmap(target.handle, max_pixels=16_000_000)
-    _validate_target(backend, foreground=True)
+    bitmap = backend.capture_bitmap(target.handle, max_pixels=16_000_000, render_window=True)
+    _validate_target(backend)
     return bitmap
 
 

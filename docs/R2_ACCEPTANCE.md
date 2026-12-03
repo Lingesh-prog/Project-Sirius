@@ -40,7 +40,8 @@ The active audio path is half-duplex.
 | Voice synthesis cancellation | Unmeasured | 96.3 ms | Cancel signal to worker cleanup, no playback |
 | Voice synthesis working set | Unmeasured for SAPI | 195.1 MiB | Single resident Piper worker after warm generation |
 | Active model residency | Not captured in the release benchmark | 5.01 GB at 3,072 context tokens, 0 VRAM | Ollama runner reported by its local process API |
-| Local OCR | Unavailable | 0.191 s | Windows OCR on a generated BMP held in memory |
+| Local OCR | Unavailable | 0.191 s BMP-only, 0.419 s approved fixture | Windows OCR on a generated BMP and a rendered synthetic editor window, without model inference |
+| Approved window explanation | Unavailable | 24.287 s | Actual synthetic window, OCR and cold local Qwen2.5 7B |
 
 The direct generation samples are small. No p95 inference claim follows from
 them. In a separate experiment, explicit cold warm-up took 14.919 seconds. The

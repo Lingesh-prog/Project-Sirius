@@ -135,6 +135,12 @@ def _bind_prototypes(user32, gdi32):
         function.restype = ctypes.c_int
     user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
     user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
+    user32.PrintWindow.restype = wintypes.BOOL
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.IsIconic.restype = wintypes.BOOL
+    user32.IsHungAppWindow.argtypes = [wintypes.HWND]
+    user32.IsHungAppWindow.restype = wintypes.BOOL
     user32.GetClientRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)]
     user32.ClientToScreen.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.POINT)]
     user32.WindowFromPoint.argtypes = [wintypes.POINT]
@@ -456,9 +462,11 @@ class WindowsDesktopBackend:
         except OSError:
             return False
 
-    def capture_bitmap(self, handle, *, max_pixels=None):
+    def capture_bitmap(self, handle, *, max_pixels=None, render_window=False):
         """Return the selected client bitmap without writing a file."""
         user32, gdi32 = self._user32, self._gdi32
+        if render_window and (handle is None or user32.IsIconic(handle) or user32.IsHungAppWindow(handle)):
+            return None
         if handle is None:
             width, height = self._screen_size()
         else:
@@ -483,9 +491,11 @@ class WindowsDesktopBackend:
             if previous in (None, 0, ctypes.c_void_p(-1).value):
                 return False
             try:
-                if not gdi32.BitBlt(
-                    memory_dc, 0, 0, width, height, screen_dc, 0, 0, SRCCOPY
-                ):
+                if render_window:
+                    captured = user32.PrintWindow(handle, memory_dc, 1)
+                else:
+                    captured = gdi32.BitBlt(memory_dc, 0, 0, width, height, screen_dc, 0, 0, SRCCOPY)
+                if not captured:
                     return False
 
                 selected = gdi32.SelectObject(memory_dc, previous)

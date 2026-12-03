@@ -49,14 +49,20 @@ the CPU model after 30 idle seconds. The standalone Whisper comparison
 provided limited evidence across five public clips and left Vosk as the
 application recognizer.
 
-The complete candidate suite discovered and passed 536 tests in 21.286
-seconds, with zero failures, errors or skips. Project and Piper dependency
+After native validation, screen review was updated to ask the approved window
+to render its client area without changing focus. The end-to-end synthetic
+editor capture and local OCR completed in 0.419 seconds. The same approved
+fixture yielded an explanation through live Ollama in 24.287 seconds. The
+optional installer also passed with the local voice files and hashes verified.
+The final complete
+candidate suite discovered and passed 536 tests in 21.151 seconds, with zero
+failures, errors or skips. Project and Piper dependency
 checks passed. Browser smoke passed at 1440 × 1050 and 390 × 844. Native
 WebView2 smoke verified authenticated text streaming, orb, dashboard, tray
 restore, and shutdown. The [acceptance report](R2_ACCEPTANCE.md) records final
 latencies, process working sets, synthetic methods and the operator checklist.
 
-Resume from the R2.9 documentation commit on `refinement/v0.6.0`. Build
+Resume from the latest R2.9 checkpoint on `refinement/v0.6.0`. Build
 `0.6.0-rc.1` is ready to run locally. Complete the deliberate microphone and
 speaker acceptance and verify an approved real editor and desktop action
 before fast-forwarding or creating the stable `v0.6.0` tag. A live Gemini

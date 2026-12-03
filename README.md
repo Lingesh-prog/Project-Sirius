@@ -38,7 +38,8 @@ seconds, with a 120-second default. Startup leaves large models unloaded.
 
 ## Start a conversation
 
-Use `Setup-SIRIUS.ps1 -Model -NeuralVoice` to install the isolated Piper runtime
+Run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Setup-SIRIUS.ps1 -Model -NeuralVoice`
+to install the isolated Piper runtime
 and the local English voice and recognition assets. In Settings, select **Piper
 neural (local)**, save, and use **Preview saved voice**. Enabling spoken replies
 and response text lets SIRIUS begin speaking complete sentences during streamable

@@ -12,8 +12,9 @@ The tray starts a microphone turn only after a deliberate command. Microphone mu
 Stop and Exit cancel active recording. Startup with Windows remains manual.
 
 **Explain approved window** requires a selected target and separate trusted approval.
-The visual path captures that client area in memory, revalidates the window, and
-runs Windows OCR locally. An enabled local Ollama model can explain bounded OCR text
+The visual path asks the approved application to render its client area in
+memory, revalidates its identity, and runs Windows OCR locally. The render
+request does not change focus or copy pixels from the desktop. An enabled local Ollama model can explain bounded OCR text
 in a tool-free call. Images and OCR text remain on this machine, outside the persisted
 conversation and personal memory. Approved accessibility inspection returns only
 visible control names and identifiers, and excludes password controls. This workflow

@@ -6,7 +6,8 @@ under **Settings**. **Full** opens the dashboard, **Orb** collapses the
 chat, and **Pin** keeps it above other windows. **Ctrl+Alt+Space** restores the
 panel. The tray's **Exit completely** closes the companion's owned backend.
 
-Use `Setup-SIRIUS.ps1 -Model -NeuralVoice` to enable the optional local voice
+Run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Setup-SIRIUS.ps1 -Model -NeuralVoice`
+to enable the optional local voice
 paths. Select Piper in **Settings → Voice and privacy**, save, and try the
 preview. The R2 checklist includes a deliberate microphone and playback check.
 See [R2 acceptance](R2_ACCEPTANCE.md).

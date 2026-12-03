@@ -50,9 +50,9 @@ try {
         & $piper -m pip install --disable-pip-version-check piper-tts==1.8.0
         if ($LASTEXITCODE -ne 0) { throw 'The optional Piper runtime could not be installed.' }
         $source = 'https://huggingface.co/rhasspy/piper-voices/resolve/3ec800d/en/en_US/libritts_r/medium'
-        $voice = 'en_US-libritts_r-medium.onnx'
-        Install-SiriusVoiceAsset "$source/$voice" "models/piper/$voice" '10bb85e071d616fcf4071f369f1799d0491492ab3c5d552ec19fb548fac13195'
-        Install-SiriusVoiceAsset "$source/$voice.json" "models/piper/$voice.json" 'b471dc60d2d8335e819c393d196d6fbf792817f40051257b269878505bc9afb3'
+        $piperModelFile = 'en_US-libritts_r-medium.onnx'
+        Install-SiriusVoiceAsset "$source/$piperModelFile" "models/piper/$piperModelFile" '10bb85e071d616fcf4071f369f1799d0491492ab3c5d552ec19fb548fac13195'
+        Install-SiriusVoiceAsset "$source/$piperModelFile.json" "models/piper/$piperModelFile.json" 'b471dc60d2d8335e819c393d196d6fbf792817f40051257b269878505bc9afb3'
     }
     if ($KokoroVoice) {
         & $python -m pip install --disable-pip-version-check -r requirements-neural-voice.txt

@@ -17,8 +17,8 @@ class ScreenReviewTests(unittest.TestCase):
         actions.desktop_enabled = True
         actions.desktop_target = service.WindowTarget("Demo editor", 17, (17, 1))
         with patch.object(service, "capability_status", return_value="available"), patch.object(
-            service, "foreground_handle", return_value=17
-        ), patch.object(service, "prepare_input") as prepare, patch.object(
+            service, "prepare_input"
+        ) as prepare, patch.object(
             service, "capture_for_review", return_value=b"synthetic"
         ) as capture, patch("app.tools.desktop.screen._ocr_types", return_value=(None, None)), patch(
             "app.tools.desktop.screen._read_pixels", return_value="Demo text: missing colon"
@@ -32,7 +32,7 @@ class ScreenReviewTests(unittest.TestCase):
             capture.assert_not_called()
             result = actions.confirm(token, trusted=True)
             self.assertIn("missing colon", result)
-            prepare.assert_called_once_with(17)
+            prepare.assert_not_called()
             capture.assert_called_once()
             provider.generate_text.assert_not_called()
             self.assertIsNone(conversation.render_transcript())
@@ -48,11 +48,11 @@ class ScreenReviewTests(unittest.TestCase):
         self.assertIn("no tools", call.kwargs["system_prompt"])
         self.assertNotIn("conversation_history", call.kwargs)
 
-    def test_capture_requires_revalidated_foreground(self):
+    def test_capture_rechecks_target_identity_without_needing_foreground(self):
         backend = Mock()
-        backend.window_identity.return_value = "same lifetime"
-        backend.active_handle.side_effect = [5, 6]
+        backend.window_identity.side_effect = ["same lifetime", "different lifetime"]
         target = service.WindowTarget("Demo editor", 5, "same lifetime")
-        with service.use_target(target), self.assertRaisesRegex(ValueError, "foreground"):
+        with service.use_target(target), self.assertRaisesRegex(ValueError, "changed"):
             service.capture_for_review(backend)
-        backend.capture_bitmap.assert_called_once_with(5, max_pixels=16_000_000)
+        backend.capture_bitmap.assert_called_once_with(5, max_pixels=16_000_000, render_window=True)
+        backend.active_handle.assert_not_called()
