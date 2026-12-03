@@ -19,6 +19,7 @@ from app.core.response_handler import _is_attempted_tool_call
 from app.core.tool_registry import build_default_registry
 from app.core.tools import OPTIONAL_AUTOMATION_APPS, SAFE_AUTOMATION_APPS, build_tool_catalog, normalize_app_name
 from app.tools.desktop import service as desktop
+from app.tools.desktop.screen import propose_review, review_question
 from app.tools.memory import service as memory_service
 from app.tools.reminders import service as reminder_service
 from app.tools.tasks import service
@@ -109,6 +110,8 @@ def handle_command(
         control = _control(command, actions, trusted_text)
         if control is not None:
             return control
+        if (question := review_question(command)) is not None:
+            return propose_review(question, actions, ai_client, trusted_text)
         if (desktop_reply := _natural_desktop(command, database_path, actions, trusted_text)) is not None:
             return desktop_reply
         intent = route_command(command)

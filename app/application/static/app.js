@@ -728,7 +728,12 @@ $("research-form").addEventListener("submit", async event => {
 async function decide(approve) {
   if (!pending) return;
   const token = pending.token;
+  const reviewing = approve && pending.name === "screen.review";
   setApproval(null);
+  if (reviewing) {
+    setVoice("capturing approved window");
+    feedback("Reading the approved window locally…");
+  }
   try {
     const result = await api("/api/authorization/" + (approve ? "confirm" : "cancel"), "POST", approve ? {code:token} : {});
     if (view === "desktop") $("desktop-result").textContent = result.text;
@@ -737,8 +742,11 @@ async function decide(approve) {
   } catch (error) {
     feedback(error.message, true);
     await refreshView().catch(() => {});
+  } finally {
+    if (reviewing) setVoice("idle");
   }
 }
+$("screen-review").addEventListener("click", () => sendCommand("Explain the approved window.", true));
 $("approve").addEventListener("click", () => decide(true));
 $("decline").addEventListener("click", () => decide(false));
 $("pair-dialog").addEventListener("cancel", event => event.preventDefault());

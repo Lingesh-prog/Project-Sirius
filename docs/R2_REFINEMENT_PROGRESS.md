@@ -22,4 +22,8 @@ Integrated optional Kokoro ONNX on Python 3.13. Speech engine and three supplied
 
 ## R2.5 streaming voice
 
-The authenticated microphone stream delivers provisional transcription, response text and states. Plain explanatory deltas feed a bounded sentence queue when spoken content is enabled. Tool requests keep their existing final-response boundary. A split code-fence test and cancellation test confirmed that a queued sentence is dropped on Stop. A separate fake provider waits for first playback before yielding its final text, and that test passes. Playback remains half-duplex. All 521 tests passed. Resume at R2.6 approved window context.
+The authenticated microphone stream delivers provisional transcription, response text and states. Plain explanatory deltas feed a bounded sentence queue when spoken content is enabled. Tool requests keep their existing final-response boundary. A split code-fence test and cancellation test confirmed that a queued sentence is dropped on Stop. A separate fake provider waits for first playback before yielding its final text, and that test passes. Playback remains half-duplex. All 521 tests passed. R2.5 checkpoint `4c79e79`.
+
+## R2.6 approved screen context
+
+A screen explanation requires a selected window and a separate trusted, single-use approval. SIRIUS rechecks foreground and window identity and keeps the client-area bitmap in memory. Windows OCR reads locally. A selected local Ollama model may explain bounded OCR text through a tool-free call. Other provider modes show locally recognized text. Screen content and results are excluded from ordinary conversation context, and no cloud image or text upload path is enabled. The native OCR engine recognized a generated error message in 0.191 seconds. All 524 tests passed, including target changes and a forged tool response from OCR content. No physical desktop capture was performed. Resume at R2.7 accessible control lookup.

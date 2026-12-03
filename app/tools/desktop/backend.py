@@ -426,7 +426,19 @@ class WindowsDesktopBackend:
         return self.capture_screen(path, handle)
 
     def capture_screen(self, path, handle=None):
-        """Capture the primary screen or approved client area to a BMP."""
+        """Save a BMP for the existing explicitly authorized screenshot action."""
+        data = self.capture_bitmap(handle)
+        if not data:
+            return False
+        try:
+            with open(path, "wb") as output:
+                output.write(data)
+            return True
+        except OSError:
+            return False
+
+    def capture_bitmap(self, handle, *, max_pixels=None):
+        """Return the selected client bitmap without writing a file."""
         user32, gdi32 = self._user32, self._gdi32
         if handle is None:
             width, height = self._screen_size()
@@ -435,8 +447,8 @@ class WindowsDesktopBackend:
             if not user32.GetClientRect(handle, ctypes.byref(bounds)):
                 return False
             width, height = bounds.right, bounds.bottom
-        if width <= 0 or height <= 0:
-            return False
+        if width <= 0 or height <= 0 or (max_pixels is not None and width * height > max_pixels):
+            return None
 
         screen_dc = user32.GetDC(handle)
         if not screen_dc:
@@ -497,11 +509,7 @@ class WindowsDesktopBackend:
                     + b"\x00\x00\x00\x00"
                     + (14 + len(header_bytes)).to_bytes(4, "little")
                 )
-                with open(path, "wb") as target:
-                    target.write(file_header)
-                    target.write(header_bytes)
-                    target.write(pixel_bytes)
-                return True
+                return file_header + header_bytes + pixel_bytes
             finally:
                 if previous is not None:
                     gdi32.SelectObject(memory_dc, previous)

@@ -249,6 +249,17 @@ def double_click(x, y, backend=None):
         return bool(backend.double_click(x, y))
 
 
+def capture_for_review(backend=None):
+    """Capture only the confirmed foreground client area and keep it in memory."""
+    backend = backend if backend is not None else _get_backend()
+    target = _validate_target(backend, foreground=True)
+    if target is None:
+        raise ValueError("Select an approved window before reviewing its contents.")
+    bitmap = backend.capture_bitmap(target.handle, max_pixels=16_000_000)
+    _validate_target(backend, foreground=True)
+    return bitmap
+
+
 def capture_screen(backend=None):
     """Capture the screen into a controlled temp-directory BMP.
 
