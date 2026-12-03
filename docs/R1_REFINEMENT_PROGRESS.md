@@ -1,0 +1,31 @@
+# R1 refinement progress
+
+## R1.0 baseline
+
+The starting tree was clean at `v0.5.0` / `0332e20`. The unmodified suite passed 499 tests in 12.817 seconds. The development host reported a Ryzen 5 5500U with 12 logical processors. Ollama is installed and listed `qwen2.5:7b` and `qwen2.5:7b-16k` (4.7 GB each). Gemini credentials were absent.
+
+The duration reported by the user was perceived latency. In the original implementation, microphone input waits through a fixed capture window, Vosk opens a new model in a worker per request, and the browser waits for a complete result. Without Gemini, unsupported conversational turns return a CLI help string. With Gemini, the dispatcher prompt requires JSON or a decline for many ordinary first turns.
+
+| Path | Median | p95 | Runs |
+|---|---:|---:|---:|
+| SQLite task read | 1.026 ms | 1.867 ms | 35 |
+| Local command | 1.105 ms | 2.198 ms | 35 |
+| Conversation fallback | 0.013 ms | 0.026 ms | 35 |
+| Explicit memory read | 1.001 ms | 1.929 ms | 35 |
+| Desktop disabled response | 0.001 ms | 0.005 ms | 35 |
+| ASGI local command | 3.579 ms | 4.162 ms | 25 |
+| ASGI synthetic research | 2.001 ms | 2.522 ms | 25 |
+| ASGI fake voice | 3.270 ms | 4.143 ms | 25 |
+
+ASGI startup was 120.4 ms after imports. Run `.\.venv\Scripts\python.exe -B -m benchmarks.interaction` for the disposable, credential-free benchmark. ASGI timings exclude browser rendering, physical audio and network transport. The previous v0.5.0 headless browser harness reported 0.695 seconds startup and a 59.2 MiB working set before Edge. Physical audio timing and cloud token latency need separate acceptance.
+
+### Request paths reviewed
+
+- Local list requests reach intent routing and SQLite before the provider.
+- Explicit memory listing uses SQLite. AI memory lookup is opt-in and supplies a bounded subset.
+- Unsupported chat has no generation without a provider. Existing tool requests pass through the bounded agent.
+- Voice records, opens a Vosk worker, calls the shared handler, and optionally speaks through SAPI.
+- Research makes bounded public reads and a separate synthesis request when configured.
+- Desktop controls use session opt-in, target checks, tool validation and single-use authorization.
+
+Next checkpoint is R1.1 provider routing. Preserve offline commands, session approval, and the existing release tag.
