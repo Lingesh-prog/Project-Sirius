@@ -17,6 +17,7 @@ let commandRunning = false;
 let commandAbort = null;
 let seenReminders = new Set();
 let latestResearch = null;
+let retryQuestion = "";
 
 async function api(path, method = "GET", data = null) {
   const options = { method, credentials: "same-origin", cache: "no-store", headers: {} };
@@ -62,7 +63,7 @@ function disconnect() {
   setApproval(null);
   $("sign-out").hidden = true;
   $("mic").disabled = true;
-  for (const id of ["messages", "tasks-list", "reminders-list", "memory-list", "research-results", "activity", "upcoming"]) {
+  for (const id of ["messages", "home-messages", "tasks-list", "reminders-list", "memory-list", "research-results", "activity", "upcoming"]) {
     $(id).replaceChildren();
   }
   $("desktop-result").textContent = "";
@@ -106,25 +107,56 @@ function sourceList(sources) {
   return list;
 }
 
+function formattedText(node, value) {
+  const fence = String.fromCharCode(96).repeat(3);
+  const fragments = value.split(fence);
+  fragments.forEach((fragment, index) => {
+    if (index % 2 === 1) {
+      const content = fragment.replace(/^[a-z0-9_+-]+\n/i, "").trimEnd();
+      const pre = el("pre");
+      pre.append(el("code", content));
+      node.append(pre);
+    } else {
+      for (const block of fragment.split(/\n{2,}/)) {
+        if (!block.trim()) continue;
+        const heading = /^#{1,4} (.+)$/.exec(block.trim());
+        node.append(heading ? el("h3", heading[1]) : el("p", block));
+      }
+    }
+  });
+}
+
 function displayResponse(node, result) {
-  node.append(el("p", result.text || ""));
+  formattedText(node, result.text || "");
   if (result.analysis) {
-    node.append(el("h2", "AI synthesis"), el("p", result.analysis, "analysis"));
+    node.append(el("h3", "AI synthesis"));
+    formattedText(node, result.analysis);
   }
   if (result.sources?.length) node.append(sourceList(result.sources));
 }
 
 function messages(rows) {
-  const list = $("messages");
-  list.replaceChildren();
-  if (!rows.length) list.append(el("li", "No messages yet. Try “list tasks”.", "subtle"));
-  for (const message of rows) {
-    const item = el("li", undefined, "message " + (message.role === "user" ? "user" : "assistant"));
-    item.append(el("strong", message.role === "user" ? "You" : "SIRIUS"));
-    displayResponse(item, message);
-    list.append(item);
+  for (const [list, visible] of [[$("messages"), rows], [$("home-messages"), rows.slice(-6)]]) {
+    list.replaceChildren();
+    if (!visible.length) {
+      const empty = el("li", undefined, "chat-empty");
+      empty.append(el("h3", "Ready when you are"), el("p", "Ask a question, make a plan, or pick up a task."));
+      list.append(empty);
+    }
+    for (const message of visible) {
+      const item = el("li", undefined, "message " + (message.role === "user" ? "user" : "assistant"));
+      item.append(el("strong", message.role === "user" ? "You" : "SIRIUS"));
+      displayResponse(item, message);
+      if (message.role === "assistant" && navigator.clipboard) {
+        item.append(button("Copy", async () => {
+          await navigator.clipboard.writeText(message.text + (message.analysis ? "\n\n" + message.analysis : ""));
+          feedback("Copied.");
+        }, "text-button copy-message"));
+      }
+      list.append(item);
+    }
+    list.scrollTop = list.scrollHeight;
   }
-  list.scrollTop = list.scrollHeight;
 }
 
 function stamp(value) {
@@ -148,7 +180,7 @@ async function refreshCaps() {
   caps = await api("/api/capabilities");
   const web = caps.web.enabled ? caps.web.provider + " · " + caps.web.search : "Disabled";
   $("search-provider").textContent = web;
-  $("overview-heading").textContent = "SIRIUS is ready";
+  $("overview-heading").textContent = "What are we working on?";
   $("greeting").textContent = caps.ai
     ? "Local services are ready. Intelligence: " + (caps.ai_provider || "configured") + "."
     : "Local services are ready. General conversation needs a configured provider.";
@@ -177,6 +209,7 @@ async function refreshOverview() {
   $("upcoming").replaceChildren(...(data.upcoming.length
     ? data.upcoming.slice(0, 3).map(row => el("li", row.text + " · " + stamp(row.remind_at)))
     : [el("li", "No upcoming reminders.")]));
+  messages(history);
   const recent = [...data.notifications.slice(0, 2).map(item => "Reminder delivered · " + item.text),
     ...history.filter(row => row.role === "assistant").slice(-3).reverse().map(row => row.text.slice(0, 140))];
   $("activity").replaceChildren(...(recent.length ? recent.map(text => el("p", text)) : [el("p", "No recent activity.")]));
@@ -248,15 +281,15 @@ async function sendCommand(text, desktop = false) {
   let answer = null;
   let cancelled = false;
   if (!desktop) {
-    await openView("conversation", false);
-    const list = $("messages");
+    if (view !== "overview") await openView("conversation", false);
+    const list = $(view === "overview" ? "home-messages" : "messages");
     list.append(el("li", text, "message user"));
     const provisional = el("li", undefined, "message assistant");
     answer = el("p", "Working on it…");
     provisional.append(el("strong", "SIRIUS"), answer);
     list.append(provisional);
     list.scrollTop = list.scrollHeight;
-    $("stop-command").hidden = false;
+    $(view === "overview" ? "stop-home-command" : "stop-command").hidden = false;
   }
   try {
     await streamCommand(text, commandAbort.signal, event => {
@@ -286,16 +319,21 @@ async function sendCommand(text, desktop = false) {
     } else {
       feedback(error.message, true);
       if (answer) answer.textContent = error.message;
+      if (/^(explain |can you explain |teach me |give me an example|what is the difference between )/i.test(text)) {
+        retryQuestion = text;
+        $("retry-question").hidden = false;
+      }
     }
   } finally {
     commandRunning = false;
     commandAbort = null;
     $("stop-command").hidden = true;
+    $("stop-home-command").hidden = true;
     setVoice(pending ? "awaiting approval" : "idle");
   }
 }
 
-$("stop-command").addEventListener("click", () => {
+for (const id of ["stop-command", "stop-home-command"]) $(id).addEventListener("click", () => {
   const controller = commandAbort;
   if (!controller) return;
   controller.abort();
@@ -397,7 +435,16 @@ for (const kind of ["tasks", "reminders", "memory"]) {
 }
 
 async function settings() {
-  const [{voice, capabilities}, devices] = await Promise.all([api("/api/settings"), api("/api/voice/devices")]);
+  const [{voice, capabilities, persist_history, personality}, devices, intelligence] = await Promise.all([
+    api("/api/settings"), api("/api/voice/devices"), api("/api/intelligence")
+  ]);
+  const choice = $("intelligence-form").elements;
+  choice.provider.value = intelligence.selection;
+  choice.model.replaceChildren(new Option("Automatic model", ""), ...intelligence.models.map(model => new Option(model, model)));
+  if (intelligence.active === "ollama") choice.model.value = intelligence.model;
+  $("intelligence-status").textContent = (intelligence.active === "offline" ? "Offline tools active." : "Active: " + intelligence.active + (intelligence.model ? " · " + intelligence.model : "") + ".")
+    + (intelligence.ollama_reachable ? " Ollama is reachable locally." : " Ollama is unavailable.")
+    + (intelligence.gemini_key_configured ? " Gemini key is configured." : " Gemini key is unset.");
   const form = $("settings-form");
   await refreshCaps();
   form.elements.microphone.replaceChildren(new Option("Default system input", ""),
@@ -405,6 +452,8 @@ async function settings() {
   $("system-voices").replaceChildren(...devices.voices.map(voiceName => new Option(voiceName, voiceName)));
   for (const name of ["enabled", "speech", "allow_ai", "speak_content"]) form.elements[name].checked = Boolean(voice && voice[name]);
   form.elements.memory_sharing.checked = capabilities.memory_sharing;
+  form.elements.persist_history.checked = persist_history;
+  form.elements.personality.value = personality || "calm";
   for (const name of ["rate", "volume", "voice_name", "microphone", "silence"]) {
     if (voice) form.elements[name].value = voice[name] ?? "";
   }
@@ -486,7 +535,8 @@ $("settings-form").addEventListener("submit", async event => {
       voice_name: controls.voice_name.value.trim() || null, memory_sharing: controls.memory_sharing.checked,
       microphone: controls.microphone.value === "" ? null : Number(controls.microphone.value),
       silence: Number(controls.silence.value), allow_ai: controls.allow_ai.checked,
-      speak_content: controls.speak_content.checked});
+      speak_content: controls.speak_content.checked, persist_history: controls.persist_history.checked,
+      personality: controls.personality.value});
     await settings();
     feedback("Settings saved for this session.");
   } catch (error) {
@@ -508,6 +558,29 @@ $("preview-voice").addEventListener("click", async () => {
 });
 $("stop-preview").addEventListener("click", () => {
   api("/api/voice/cancel", "POST").catch(error => feedback(error.message, true));
+});
+
+$("intelligence-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  try {
+    await api("/api/intelligence", "PUT", Object.fromEntries(new FormData(event.target)));
+    await settings();
+    feedback("Intelligence settings updated.");
+  } catch (error) {
+    feedback(error.message, true);
+  }
+});
+$("clear-conversation").addEventListener("click", async () => {
+  if (!window.confirm("Clear this conversation and its saved local history?")) return;
+  try {
+    await api("/api/conversation/clear", "POST");
+    await refreshView();
+  } catch (error) {
+    feedback(error.message, true);
+  }
+});
+$("retry-question").addEventListener("click", () => {
+  if (retryQuestion) sendCommand(retryQuestion);
 });
 
 $("research-form").addEventListener("submit", async event => {
@@ -592,6 +665,7 @@ async function start() {
     }
   } catch (error) {
     connection(false, "Local backend offline");
+    setVoice("offline");
     $("overview-heading").textContent = "SIRIUS";
     $("greeting").textContent = "The interface is available. Start the local backend to use your assistant.";
     feedback(error.message, true);

@@ -44,4 +44,8 @@ Vosk and SAPI remain the installed providers. PortAudio now supports device sele
 
 ## R1.4 personality and history
 
-Per-session calm, direct and warm profiles affect both conversational and tool prompts. Recall keeps the existing disclosure boundary and caps keyword lookup at twelve unique terms. The application can persist its bounded assistant context after user opt-in. Saved data is scoped to a hashed browser profile and excludes confirmation text and private tool turns. Clear and disable controls are separate. Browser restart restoration will be wired at R1.6.
+Per-session calm, direct and warm profiles affect both conversational and tool prompts. Recall keeps the existing disclosure boundary and caps keyword lookup at twelve unique terms. The application can persist its bounded assistant context after user opt-in. Saved data is scoped to a hashed browser profile and excludes confirmation text and private tool turns. Clear and disable controls are separate. Browser restart restoration will be wired at R1.6. R1.4 checkpoint `9926dc3` passed 507 tests.
+
+## R1.5 interface
+
+Overview now opens on a live conversation and composer. The voice panel and daily agenda remain next to it, with capability details collapsed. Text, code and citations are rendered through safe DOM nodes. Settings exposes provider/model selection, voice controls, personality, and local history. Browser flows passed at 1440×1050 and 390×844. The synthetic server reached readiness in 0.716 s, used 59.2 MiB before Edge started and used 0.016 CPU seconds over two idle seconds.

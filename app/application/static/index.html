@@ -31,33 +31,32 @@
     <main id="main">
       <header class="top"><span>WORKSPACE</span><span id="local-mode" class="tag">LOCAL SESSION</span></header>
       <section id="overview" class="view">
-        <div class="page-heading">
-          <div><h1 id="overview-heading">SIRIUS</h1><p id="greeting">Connect to your local assistant to get started.</p></div>
-          <button data-jump="settings" class="secondary">Settings</button>
-        </div>
-        <div class="overview-grid">
-          <article id="voice-panel" class="panel voice-panel" data-state="idle">
-            <div class="panel-bar"><h2>Assistant</h2><span id="voice-state" class="tag" role="status">IDLE</span></div>
-            <div class="orb-stage" aria-hidden="true"><div class="orbit o1"></div><div class="orbit o2"></div><div class="orbit o3"></div><div class="orb"><div></div></div></div>
-            <div class="voice-controls"><button class="primary" id="mic" type="button" disabled><span aria-hidden="true">&#9679;</span> Start microphone</button><button class="secondary" id="cancel-mic" type="button" hidden>Cancel voice</button></div>
-            <meter id="microphone-level" class="mic-level" min="0" max="1" value="0" aria-label="Microphone level" hidden></meter>
-            <p class="subtle centered" id="voice-caption">Voice connection pending.</p>
+        <div class="page-heading assistant-heading"><div><h1 id="overview-heading">What are we working on?</h1><p id="greeting">Connect to SIRIUS to get started.</p></div></div>
+        <div class="assistant-grid">
+          <article class="panel assistant-chat">
+            <div class="panel-bar"><h2>Conversation</h2><button data-jump="conversation" class="text-button">Full conversation</button></div>
+            <ol class="messages" id="home-messages" role="log" aria-label="Recent conversation"></ol>
+            <form id="quick-command" class="command-form"><label class="sr-only" for="quick-text">Message</label><input id="quick-text" name="text" maxlength="4000" placeholder="Message SIRIUS" required><button class="primary" type="submit">Send</button><button class="secondary" id="stop-home-command" type="button" hidden>Stop</button></form>
+            <div class="quick-actions"><button data-command="What do I have to do today?">Today’s plan</button><button data-jump="research">Research a topic</button></div>
           </article>
-          <div class="overview-side">
-            <article class="panel"><div class="panel-bar"><h2>At a glance</h2></div><div class="counts"><div><strong id="pending-count">—</strong><span>Pending tasks</span></div><div><strong id="overdue-count">—</strong><span>Overdue tasks</span></div></div></article>
-            <article class="panel"><div class="panel-bar"><h2>Upcoming reminders</h2><button data-jump="reminders" class="text-button">View</button></div><ul class="brief-list" id="upcoming"><li>Loading reminders…</li></ul></article>
-            <article class="panel"><div class="panel-bar"><h2>Capabilities</h2></div><ul id="capability-list" class="brief-list"><li>Checking availability…</li></ul></article>
+          <div class="assistant-rail">
+            <article id="voice-panel" class="panel voice-panel" data-state="idle">
+              <div class="panel-bar"><h2>Voice</h2><span id="voice-state" class="tag" role="status">IDLE</span></div>
+              <div class="orb-stage" aria-hidden="true"><div class="orbit o1"></div><div class="orbit o2"></div><div class="orbit o3"></div><div class="orb"><div></div></div></div>
+              <div class="voice-controls"><button class="primary" id="mic" type="button" disabled>Start microphone</button><button class="secondary" id="cancel-mic" type="button" hidden>Stop voice</button></div>
+              <meter id="microphone-level" class="mic-level" min="0" max="1" value="0" aria-label="Microphone level" hidden></meter>
+              <p class="subtle centered" id="voice-caption">Voice connection pending.</p>
+            </article>
+            <article class="panel"><div class="panel-bar"><h2>Today</h2><button data-jump="tasks" class="text-button">Tasks</button></div>
+              <div class="counts"><div><strong id="pending-count">—</strong><span>Pending</span></div><div><strong id="overdue-count">—</strong><span>Overdue</span></div></div>
+              <h2 class="upcoming-heading">Upcoming reminders</h2><ul class="brief-list" id="upcoming"><li>Loading reminders…</li></ul>
+            </article>
           </div>
         </div>
-        <article class="panel command-panel">
-          <div class="panel-bar"><h2>Send a command</h2><button data-jump="conversation" class="text-button">Conversation</button></div>
-          <form id="quick-command" class="command-form"><label class="sr-only" for="quick-text">Command</label><input id="quick-text" name="text" maxlength="4000" placeholder="Ask SIRIUS or type a command" required><button class="primary" type="submit">Send</button></form>
-          <div class="quick-actions"><button data-command="list tasks">List tasks</button><button data-command="list reminders">List reminders</button><button data-jump="research">Research</button></div>
-        </article>
-        <article class="panel"><div class="panel-bar"><h2>Recent activity</h2></div><div id="activity" class="brief-list"></div></article>
+        <details class="panel assistant-details"><summary>Capabilities and recent activity</summary><ul id="capability-list" class="brief-list"></ul><div id="activity" class="brief-list"></div></details>
       </section>
       <section id="conversation" class="view" hidden>
-        <div class="page-heading"><div><h1>Conversation</h1><p>Ask a question or give SIRIUS a command.</p></div></div>
+        <div class="page-heading"><div><h1>Conversation</h1><p>Pick up where you left off.</p></div><div class="form-actions"><button class="secondary" id="retry-question" hidden>Retry question</button><button class="text-button" id="clear-conversation">Clear conversation</button></div></div>
         <article class="panel chat-panel">
           <ol class="messages" id="messages" aria-live="polite"></ol>
           <form id="chat-command" class="command-form"><label class="sr-only" for="chat-text">Message</label><input id="chat-text" name="text" maxlength="4000" placeholder="Message SIRIUS" required><button class="primary" type="submit">Send</button><button class="secondary" id="stop-command" type="button" hidden>Stop</button></form>
@@ -104,6 +103,13 @@
       <section id="settings" class="view" hidden>
         <div class="page-heading"><div><h1>Settings</h1><p>Manage this local session and its capabilities.</p></div></div>
         <article class="panel settings-info"><h2>Diagnostics</h2><p id="diagnostics">Checking availability…</p><p id="mobile-status"></p><p>Provider credentials are configured in the launch environment.</p></article>
+        <form id="intelligence-form" class="panel record-form">
+          <h2>Intelligence</h2>
+          <label>Provider<select name="provider"><option value="auto">Automatic</option><option value="ollama">Local Ollama</option><option value="gemini">Gemini</option><option value="offline">Offline tools only</option></select></label>
+          <label>Installed model<select name="model"><option value="">Automatic model</option></select></label>
+          <p id="intelligence-status" class="subtle"></p>
+          <div class="form-actions"><button class="primary" type="submit">Apply provider</button><a class="text-button" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Gemini key setup</a></div>
+        </form>
         <form id="settings-form" class="panel record-form">
           <h2>Voice and privacy</h2>
           <label class="check"><input name="enabled" type="checkbox"> Enable manual microphone</label>
@@ -115,7 +121,9 @@
           <label class="check"><input name="speak_content" type="checkbox"> Speak the response text</label>
           <label>Speech rate<input name="rate" type="number" min="-10" max="10" value="0" required></label>
           <label>Volume<input name="volume" type="number" min="0" max="100" value="75" required></label>
-          <label class="check"><input name="memory_sharing" type="checkbox"> Share relevant memories with Gemini</label>
+          <label class="check"><input name="memory_sharing" type="checkbox"> Share relevant memories with your AI provider</label>
+          <label class="check"><input name="persist_history" type="checkbox"> Save this browser’s conversation locally</label>
+          <label>Personality<select name="personality"><option value="calm">Calm</option><option value="direct">Direct</option><option value="warm">Warm</option></select></label>
           <label>Appearance<select id="appearance"><option value="ambient">Ambient</option><option value="quiet">Reduced visual effects</option></select></label>
           <div class="form-actions"><button class="primary" type="submit">Save settings</button><button class="secondary" type="button" id="preview-voice">Preview saved voice</button><button class="secondary" type="button" id="stop-preview" hidden>Stop preview</button></div>
         </form>
