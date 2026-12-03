@@ -5,7 +5,7 @@ if not exist ".venv\Scripts\python.exe" (
   py -3.13 -m venv .venv
   if errorlevel 1 goto failed
 )
-".venv\Scripts\python.exe" -c "import fastapi, uvicorn, webview" >nul 2>nul
+".venv\Scripts\python.exe" -c "import fastapi, uvicorn, webview, pystray" >nul 2>nul
 if errorlevel 1 (
   ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r requirements-app.txt -r requirements-companion.txt
   if errorlevel 1 goto failed

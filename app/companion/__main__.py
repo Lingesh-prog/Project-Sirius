@@ -13,6 +13,7 @@ from pathlib import Path
 from threading import Thread
 
 from app.application.__main__ import _ready
+from app.companion.presence import BackgroundPresence, activation_signal, hotkey
 
 
 SIZES = {"orb": (150, 124), "panel": (450, 645), "full": (1080, 760)}
@@ -139,6 +140,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, choices=range(1024, 65536), metavar="PORT")
     parser.add_argument("--demo", action="store_true", help="Use a disposable demo database and WebView profile.")
+    parser.add_argument("--hotkey", type=hotkey, default="Ctrl+Alt+Space", metavar="CHORD",
+                        help="Restore the companion with a Windows-wide chord, or use off.")
     options = parser.parse_args()
     if sys.platform != "win32":
         parser.exit(1, "The desktop companion requires Windows. Use the browser launcher on this platform.\n")
@@ -149,8 +152,10 @@ def main():
     port = options.port or (8766 if options.demo else 8765)
     origin = f"http://127.0.0.1:{port}"
     try:
-        with single_instance(port) as primary:
+        with activation_signal(port) as activation, single_instance(port) as primary:
             if not primary:
+                kernel, handle = activation
+                kernel.SetEvent(handle)
                 print("The SIRIUS companion is already running.")
                 return
             with (tempfile.TemporaryDirectory(prefix="sirius-webview-") if options.demo else nullcontext()) as profile:
@@ -167,7 +172,12 @@ def main():
                                                    text_select=True, on_top=controls._top, background_color="#080e1b")
                     controls._window = window
                     window.events.closing += controls._save
-                    webview.start(gui="edgechromium", private_mode=options.demo, storage_path=str(folder / "webview"))
+                    presence = BackgroundPresence(window, options.hotkey, activation)
+                    try:
+                        webview.start(presence.start, gui="edgechromium", private_mode=options.demo,
+                                      storage_path=str(folder / "webview"))
+                    finally:
+                        presence.stop()
     except (RuntimeError, OSError, KeyError) as error:
         parser.exit(1, f"{error}\nThe browser launcher remains available.\n")
 

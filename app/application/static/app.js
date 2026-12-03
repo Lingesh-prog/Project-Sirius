@@ -806,7 +806,7 @@ async function start() {
 }
 
 setInterval(() => {
-  if (!csrf || document.hidden || commandRunning || voiceRunning) return;
+  if (!csrf || document.hidden || $("workspace").hidden || commandRunning || voiceRunning) return;
   api("/api/notifications").then(items => {
     const delivered = items.find(item => !seenReminders.has(item.id));
     seenReminders = new Set(items.map(item => item.id));
@@ -845,11 +845,51 @@ function companionMode() {
     controls.minimize();
   });
   $("companion-dashboard").addEventListener("click", () => changeLayout("full"));
-  $("companion-exit").addEventListener("click", async () => {
+  function openPanel() {
+    if (layout === "orb") changeLayout("panel");
+  }
+
+  async function nativeExit() {
     stopVoiceSession();
-    if (voiceRunning && csrf) await api("/api/voice/cancel", "POST").catch(() => {});
+    if (voiceRunning && csrf) {
+      await Promise.race([api("/api/voice/cancel", "POST").catch(() => {}),
+                          new Promise(resolve => setTimeout(resolve, 600))]);
+    }
     controls.close();
+  }
+
+  $("companion-exit").addEventListener("click", nativeExit);
+  window.addEventListener("sirius-native-open", openPanel);
+  window.addEventListener("sirius-native-listen", () => {
+    openPanel();
+    if (!csrf || !caps?.voice.ready) {
+      feedback("Pair SIRIUS and configure local voice input to start a recording.");
+      return;
+    }
+    startVoice();
   });
+  window.addEventListener("sirius-native-stop", () => {
+    stopVoiceSession();
+    if (csrf && !voiceRunning) api("/api/voice/cancel", "POST").catch(() => {});
+  });
+  window.addEventListener("sirius-native-mute", async () => {
+    stopVoiceSession();
+    if (!csrf) return;
+    try {
+      await api("/api/voice/cancel", "POST");
+      await api("/api/settings", "PUT", {enabled: false});
+      await refreshCaps();
+      feedback("Microphone muted. Start microphone deliberately to enable it again.");
+    } catch (error) {
+      feedback(error.message, true);
+    }
+  });
+  window.addEventListener("sirius-native-status", () => {
+    openPanel();
+    feedback($("connection").textContent + " · " + $("voice-state").textContent);
+  });
+  window.addEventListener("sirius-native-exit", nativeExit);
+  window.siriusNativeReady = true;
 }
 
 if (new URLSearchParams(location.search).get("companion") === "1") {
